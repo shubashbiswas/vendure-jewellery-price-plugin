@@ -36,6 +36,48 @@ export class JewelleryPriceSettingsService implements OnApplicationBootstrap {
     try {
       const ctx = await this.requestContextService.create({ apiType: 'admin' });
       await this.getSettings(ctx);
+
+      const repo = this.connection.getRepository(ctx, JewelleryPriceSettings);
+      const presets =
+        this.options.seedMarketPresets &&
+        this.options.seedMarketPresets.length > 0
+          ? this.options.seedMarketPresets
+          : [];
+
+      for (const presetKey of presets) {
+        const preset = getPresetConfig(presetKey);
+        const code = preset.currencyCode.toUpperCase();
+        const key = `currency:${code}`;
+        const exists = await repo.findOne({ where: { key } });
+        if (exists) continue;
+        await repo.save(
+          repo.create({
+            key,
+            currencyCode: code,
+            makingChargeType: preset.makingChargeType,
+            makingChargeValue: preset.makingChargeValue,
+            defaultWastagePercent: preset.defaultWastagePercent,
+            enableGovtVat: preset.enableGovtVat,
+            govtVatRate: preset.govtVatRate,
+            enableSplitTax: preset.enableSplitTax,
+            makingChargeTaxRate: preset.makingChargeTaxRate,
+            vatPricingMode: preset.vatPricingMode,
+            effectiveDate: new Date().toISOString().slice(0, 10),
+            circularNote: preset.circularNote,
+            currencySymbol: preset.currencySymbol,
+            rateSourceLabel: preset.rateSourceLabel,
+            taxLabel: preset.taxLabel,
+            quoteUnit: preset.quoteUnit,
+            enableRateHistory: this.options.enableRateHistory ?? true,
+            allowedCurrencies: this.options.allowedCurrencies?.length
+              ? this.options.allowedCurrencies
+                  .map((c) => c.trim().toUpperCase())
+                  .filter(Boolean)
+                  .join(',')
+              : null,
+          }),
+        );
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       Logger.warn(
@@ -45,14 +87,35 @@ export class JewelleryPriceSettingsService implements OnApplicationBootstrap {
     }
   }
 
-  async getSettings(ctx: RequestContext): Promise<JewelleryPriceSettings> {
+  async findAll(ctx: RequestContext): Promise<JewelleryPriceSettings[]> {
     const repo = this.connection.getRepository(ctx, JewelleryPriceSettings);
+    await this.getSettings(ctx);
+    return repo.find({ order: { currencyCode: 'ASC', id: 'ASC' } });
+  }
+
+  async getSettings(
+    ctx: RequestContext,
+    currencyCode?: string | null,
+  ): Promise<JewelleryPriceSettings> {
+    const repo = this.connection.getRepository(ctx, JewelleryPriceSettings);
+    const normalizedCode = currencyCode?.trim().toUpperCase() || null;
+
+    if (normalizedCode) {
+      const regional = await repo.findOne({
+        where: { key: `currency:${normalizedCode}` },
+      });
+      if (regional) {
+        return regional;
+      }
+    }
+
     let settings = await repo.findOne({ where: { key: SINGLETON_KEY } });
 
     if (!settings) {
       const preset = getPresetConfig(this.options.marketPreset);
       settings = repo.create({
         key: SINGLETON_KEY,
+        currencyCode: null,
         makingChargeType: preset.makingChargeType,
         makingChargeValue: preset.makingChargeValue,
         defaultWastagePercent: preset.defaultWastagePercent,
@@ -67,6 +130,13 @@ export class JewelleryPriceSettingsService implements OnApplicationBootstrap {
         rateSourceLabel: preset.rateSourceLabel,
         taxLabel: preset.taxLabel,
         quoteUnit: preset.quoteUnit,
+        enableRateHistory: this.options.enableRateHistory ?? true,
+        allowedCurrencies: this.options.allowedCurrencies?.length
+          ? this.options.allowedCurrencies
+              .map((c) => c.trim().toUpperCase())
+              .filter(Boolean)
+              .join(',')
+          : null,
       });
       settings = await repo.save(settings);
     }
@@ -103,7 +173,40 @@ export class JewelleryPriceSettingsService implements OnApplicationBootstrap {
     }
 
     const repo = this.connection.getRepository(ctx, JewelleryPriceSettings);
-    const settings = await this.getSettings(ctx);
+    const targetCurrency = input.currencyCode?.trim().toUpperCase() || null;
+    let settings: JewelleryPriceSettings;
+
+    if (targetCurrency) {
+      const key = `currency:${targetCurrency}`;
+      const existing = await repo.findOne({ where: { key } });
+      if (existing) {
+        settings = existing;
+      } else {
+        const fallback = await this.getSettings(ctx);
+        settings = repo.create({
+          key,
+          currencyCode: targetCurrency,
+          makingChargeType: fallback.makingChargeType,
+          makingChargeValue: fallback.makingChargeValue,
+          defaultWastagePercent: fallback.defaultWastagePercent,
+          enableGovtVat: fallback.enableGovtVat,
+          govtVatRate: fallback.govtVatRate,
+          enableSplitTax: fallback.enableSplitTax,
+          makingChargeTaxRate: fallback.makingChargeTaxRate,
+          vatPricingMode: fallback.vatPricingMode,
+          effectiveDate: fallback.effectiveDate,
+          circularNote: fallback.circularNote,
+          currencySymbol: fallback.currencySymbol,
+          rateSourceLabel: fallback.rateSourceLabel,
+          taxLabel: fallback.taxLabel,
+          quoteUnit: fallback.quoteUnit,
+          enableRateHistory: fallback.enableRateHistory,
+          allowedCurrencies: fallback.allowedCurrencies,
+        });
+      }
+    } else {
+      settings = await this.getSettings(ctx);
+    }
 
     if (input.makingChargeType !== undefined) {
       settings.makingChargeType = input.makingChargeType;
@@ -146,6 +249,17 @@ export class JewelleryPriceSettingsService implements OnApplicationBootstrap {
     }
     if (input.quoteUnit !== undefined) {
       settings.quoteUnit = input.quoteUnit;
+    }
+    if (input.enableRateHistory !== undefined) {
+      settings.enableRateHistory = input.enableRateHistory;
+    }
+    if (input.allowedCurrencies !== undefined) {
+      const normalized = (input.allowedCurrencies ?? '')
+        .split(',')
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean);
+      settings.allowedCurrencies =
+        normalized.length > 0 ? Array.from(new Set(normalized)).join(',') : null;
     }
 
     return repo.save(settings);

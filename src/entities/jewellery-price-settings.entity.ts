@@ -16,6 +16,13 @@ export class JewelleryPriceSettings extends VendureEntity {
   @Column({ type: 'varchar', length: 32, default: 'singleton', unique: true })
   key: string;
 
+  /**
+   * Optional ISO 4217 currency code scoping this settings record (e.g. "BDT", "INR", "USD").
+   * Null indicates the global fallback singleton settings.
+   */
+  @Column({ type: 'varchar', length: 8, nullable: true })
+  currencyCode: string | null;
+
   @Column({ type: 'varchar', length: 32, default: 'percentage' })
   makingChargeType: MakingChargeType;
 
@@ -61,4 +68,14 @@ export class JewelleryPriceSettings extends VendureEntity {
 
   @Column({ type: 'varchar', length: 16, default: 'bhori' })
   quoteUnit: QuoteUnit;
+
+  @Column({ type: 'boolean', default: true })
+  enableRateHistory: boolean;
+
+  /**
+   * Comma-separated ISO 4217 currencies enabled for rate history recording
+   * (e.g. "BDT,INR,USD"). Null or empty means all currencies are recorded.
+   */
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  allowedCurrencies: string | null;
 }

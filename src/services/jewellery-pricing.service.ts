@@ -1,44 +1,111 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, OnApplicationBootstrap } from '@nestjs/common';
 import {
+  EntityNotFoundError,
+  Facet,
+  FacetService,
+  FacetValue,
+  FacetValueService,
+  Logger,
   Order,
   OrderLine,
   ProductVariant,
   ProductVariantPrice,
   RequestContext,
+  RequestContextService,
   TransactionalConnection,
+  UserInputError,
 } from '@vendure/core';
 import { JEWELLERY_PRICE_PLUGIN_OPTIONS } from '../constants';
 import {
   JewelleryCustomFieldValues,
   JewelleryPriceBreakdown,
   JewelleryPricePluginOptions,
+  MetalType,
   SyncCatalogPricesResult,
+  UpdateJewelleryVariantSpecsInput,
 } from '../types';
-import {
-  computeJewelleryPriceBreakdown,
-  detectMetalType,
-} from '../utils/pricing-math';
+import { computeJewelleryPriceBreakdown } from '../utils/pricing-math';
+import { validateJewelleryCustomFields } from '../utils/validation';
 import { JewelleryPriceSettingsService } from './jewellery-price-settings.service';
 import { MetalRateService } from './metal-rate.service';
 
 @Injectable()
-export class JewelleryPricingService {
+export class JewelleryPricingService implements OnApplicationBootstrap {
   constructor(
     private connection: TransactionalConnection,
     private metalRateService: MetalRateService,
     private settingsService: JewelleryPriceSettingsService,
+    private facetService: FacetService,
+    private facetValueService: FacetValueService,
+    private requestContextService: RequestContextService,
     @Inject(JEWELLERY_PRICE_PLUGIN_OPTIONS)
     private options: JewelleryPricePluginOptions,
   ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    const gateCode = this.getJewelleryFacetValueCode();
+    if (!gateCode || this.options.seedDefaults === false) {
+      return;
+    }
+    try {
+      const ctx = await this.requestContextService.create({ apiType: 'admin' });
+      const fvRepo = this.connection.getRepository(ctx, FacetValue);
+      const existing = await fvRepo.findOne({
+        where: { code: gateCode.toLowerCase() },
+      });
+      if (!existing) {
+        const displayName =
+          gateCode.charAt(0).toUpperCase() + gateCode.slice(1).toLowerCase();
+        await this.ensureFacetValue(
+          ctx,
+          'product-type',
+          'Product Type',
+          displayName,
+        );
+        Logger.info(
+          `Auto-seeded "${displayName}" gate facet value (code: ${gateCode}).`,
+          'JewelleryPricePlugin',
+        );
+      }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      Logger.warn(
+        `Skipped jewellery gate facet seeding: ${msg}`,
+        'JewelleryPricePlugin',
+      );
+    }
+  }
+
+  private resolveCurrencyOverride(
+    jsonMap: string | null | undefined,
+    currencyCode: string,
+  ): number | null {
+    if (!jsonMap) return null;
+    try {
+      const parsed = JSON.parse(jsonMap) as Record<string, unknown>;
+      const raw = parsed?.[currencyCode.toUpperCase()];
+      if (raw !== undefined && raw !== null && Number.isFinite(Number(raw))) {
+        return Number(raw);
+      }
+    } catch {
+      // Ignore malformed JSON map and fall back to default field.
+    }
+    return null;
+  }
+
+  getJewelleryFacetValueCode(): string | null {
+    const code = this.options.jewelleryFacetValueCode?.trim();
+    return code ? code : null;
+  }
 
   private get minorUnitFactor(): number {
     return this.options.minorUnitFactor ?? 100;
   }
 
   /**
-   * Compute full BAJUS price breakdown for a `ProductVariant` entity instance.
-   * Returns `null` if the variant does not have a positive `netWeightGrams`
-   * or no matching active metal rate exists.
+   * Compute full metal price breakdown for a `ProductVariant` entity instance.
+   * Returns `null` unless `customFields.isJewellery === true`, the metal/purity
+   * combination is valid, `netWeightGrams > 0`, and an active rate exists.
    */
   async computeForVariant(
     ctx: RequestContext,
@@ -46,18 +113,20 @@ export class JewelleryPricingService {
   ): Promise<JewelleryPriceBreakdown | null> {
     const customFields = (variant.customFields ??
       {}) as JewelleryCustomFieldValues;
-    const netWeightGrams = Number(customFields.netWeightGrams ?? 0);
 
-    if (!Number.isFinite(netWeightGrams) || netWeightGrams <= 0) {
+    // Explicit opt-in gate: non-jewellery variants never trigger dynamic metal pricing
+    if (customFields.isJewellery !== true) {
       return null;
     }
 
-    const purity = (customFields.goldPurity || '22K').trim();
-    const metalType = detectMetalType(
-      customFields.metalType,
-      purity,
-      variant.name,
-    );
+    const validationError = validateJewelleryCustomFields(customFields);
+    if (validationError) {
+      return null;
+    }
+
+    const netWeightGrams = Number(customFields.netWeightGrams);
+    const metalType = (customFields.metalType ?? '').trim() as MetalType;
+    const purity = (customFields.goldPurity ?? '').trim();
 
     const rate = await this.metalRateService.findByMetalAndPurity(
       ctx,
@@ -69,18 +138,38 @@ export class JewelleryPricingService {
       return null;
     }
 
-    const settings = await this.settingsService.getSettings(ctx);
+    const settings = await this.settingsService.getSettings(
+      ctx,
+      rate.currencyCode,
+    );
 
     // Custom fields store monetary values in minor units for Vendure consistency.
+    const stoneOverrideMinor = this.resolveCurrencyOverride(
+      customFields.stoneValueByCurrency,
+      rate.currencyCode,
+    );
+    const stoneValueRaw =
+      stoneOverrideMinor !== null
+        ? stoneOverrideMinor
+        : customFields.stoneValue;
     const stoneValueMajor =
-      customFields.stoneValue !== undefined && customFields.stoneValue !== null
-        ? Number(customFields.stoneValue) / this.minorUnitFactor
+      stoneValueRaw !== undefined && stoneValueRaw !== null
+        ? Number(stoneValueRaw) / this.minorUnitFactor
         : 0;
+
+    const makingOverrideMinor = this.resolveCurrencyOverride(
+      customFields.customMakingChargeByCurrency,
+      rate.currencyCode,
+    );
+    const customMakingRaw =
+      makingOverrideMinor !== null
+        ? makingOverrideMinor
+        : customFields.customMakingCharge;
     const customMakingMajor =
-      customFields.customMakingCharge !== undefined &&
-      customFields.customMakingCharge !== null &&
-      Number(customFields.customMakingCharge) > 0
-        ? Number(customFields.customMakingCharge) / this.minorUnitFactor
+      customMakingRaw !== undefined &&
+      customMakingRaw !== null &&
+      Number(customMakingRaw) > 0
+        ? Number(customMakingRaw) / this.minorUnitFactor
         : null;
     const wastagePercent =
       customFields.wastagePercent !== undefined &&
@@ -124,6 +213,153 @@ export class JewelleryPricingService {
       return null;
     }
     return this.computeForVariant(ctx, variant);
+  }
+
+  /**
+   * Safely assigns or clears jewellery specifications on a `ProductVariant`.
+   * Rejects invalid or mismatched metal/purity combinations before saving.
+   */
+  async updateVariantJewellerySpecs(
+    ctx: RequestContext,
+    input: UpdateJewelleryVariantSpecsInput,
+  ): Promise<JewelleryPriceBreakdown | null> {
+    const variantRepo = this.connection.getRepository(ctx, ProductVariant);
+    const variant = await variantRepo.findOne({
+      where: { id: input.productVariantId },
+      relations: { facetValues: { facet: true } },
+    });
+    if (!variant) {
+      throw new EntityNotFoundError('ProductVariant', input.productVariantId);
+    }
+
+    const nextFields: JewelleryCustomFieldValues = {
+      isJewellery: Boolean(input.isJewellery),
+      metalType: input.isJewellery ? (input.metalType ?? null) : null,
+      goldPurity: input.isJewellery ? (input.goldPurity ?? null) : null,
+      netWeightGrams: input.isJewellery ? (input.netWeightGrams ?? null) : null,
+      grossWeight: input.isJewellery ? (input.grossWeight ?? null) : null,
+      stoneWeight: input.isJewellery ? (input.stoneWeight ?? null) : null,
+      stoneValue: input.isJewellery ? (input.stoneValue ?? 0) : 0,
+      stoneValueByCurrency: input.isJewellery
+        ? (input.stoneValueByCurrency ?? null)
+        : null,
+      customMakingCharge: input.isJewellery
+        ? (input.customMakingCharge ?? null)
+        : null,
+      customMakingChargeByCurrency: input.isJewellery
+        ? (input.customMakingChargeByCurrency ?? null)
+        : null,
+      wastagePercent: input.isJewellery
+        ? (input.wastagePercent ?? null)
+        : null,
+      hallmarkCert: input.isJewellery ? (input.hallmarkCert ?? null) : null,
+      hsnCode: input.isJewellery ? (input.hsnCode ?? null) : null,
+    };
+
+    const validationError = validateJewelleryCustomFields(nextFields);
+    if (validationError) {
+      throw new UserInputError(validationError);
+    }
+
+    variant.customFields = {
+      ...(variant.customFields ?? {}),
+      ...nextFields,
+    } as ProductVariant['customFields'];
+
+    if (this.options.syncFacetValues !== false) {
+      await this.syncVariantMetalFacets(
+        ctx,
+        variant,
+        Boolean(nextFields.isJewellery),
+        nextFields.metalType ?? null,
+        nextFields.goldPurity ?? null,
+      );
+    }
+
+    await variantRepo.save(variant);
+    return this.computeForVariant(ctx, variant);
+  }
+
+  private async ensureFacetValue(
+    ctx: RequestContext,
+    facetCode: string,
+    facetName: string,
+    valueName: string,
+  ): Promise<FacetValue> {
+    const facetRepo = this.connection.getRepository(ctx, Facet);
+    let facet = await facetRepo.findOne({
+      where: { code: facetCode },
+      relations: { values: true },
+    });
+    if (!facet) {
+      facet = await this.facetService.create(ctx, {
+        code: facetCode,
+        isPrivate: false,
+        translations: [
+          {
+            languageCode: ctx.languageCode,
+            name: facetName,
+          },
+        ],
+      });
+    }
+
+    const valueCode = valueName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+
+    const fvRepo = this.connection.getRepository(ctx, FacetValue);
+    let existing = await fvRepo.findOne({
+      where: { code: valueCode, facet: { id: facet.id } },
+      relations: { facet: true },
+    });
+    if (!existing) {
+      existing = await this.facetValueService.create(ctx, facet, {
+        code: valueCode,
+        translations: [
+          {
+            languageCode: ctx.languageCode,
+            name: valueName.trim(),
+          },
+        ],
+      });
+      existing.facet = facet;
+    }
+
+    return existing;
+  }
+
+  private async syncVariantMetalFacets(
+    ctx: RequestContext,
+    variant: ProductVariant,
+    isJewellery: boolean,
+    metalType: string | null,
+    goldPurity: string | null,
+  ): Promise<void> {
+    const managedFacetCodes = new Set(['metal', 'purity']);
+    const retained = (variant.facetValues ?? []).filter(
+      (fv) => !managedFacetCodes.has(fv.facet?.code ?? ''),
+    );
+
+    if (isJewellery && metalType && goldPurity) {
+      const metalFv = await this.ensureFacetValue(
+        ctx,
+        'metal',
+        'Metal',
+        metalType,
+      );
+      const purityFv = await this.ensureFacetValue(
+        ctx,
+        'purity',
+        'Purity',
+        goldPurity,
+      );
+      variant.facetValues = [...retained, metalFv, purityFv];
+    } else {
+      variant.facetValues = retained;
+    }
   }
 
   /**

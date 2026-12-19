@@ -36,6 +36,11 @@ export interface JewelleryPricePluginOptions {
    */
   defaultCurrencyCode?: string;
   /**
+   * Optional list of market presets to seed metal rates for on bootstrap (e.g. `['BD', 'IN', 'GLOBAL']`).
+   * Seeding is idempotent per `(metalType, purity, currencyCode)` so existing rates are preserved.
+   */
+  seedMarketPresets?: MarketPreset[];
+  /**
    * Seed default metal rates and settings automatically on application bootstrap
    * when no records exist yet (default: `true`).
    */
@@ -58,6 +63,27 @@ export interface JewelleryPricePluginOptions {
    * Optional custom multiplier for minor currency units (default: `100`, e.g. BDT paisa / INR paise / USD cents).
    */
   minorUnitFactor?: number;
+  /**
+   * Optional FacetValue code used to gate the Jewellery Pricing & Specs block on the
+   * Vendure Dashboard Product Detail page (e.g. `'jewellery'`). When unset, the block
+   * renders on all products.
+   */
+  jewelleryFacetValueCode?: string;
+  /**
+   * Automatically sync `Metal` and `Purity` facet values on a ProductVariant whenever
+   * jewellery specs are saved via `updateJewelleryVariantSpecs` (default: `true`).
+   */
+  syncFacetValues?: boolean;
+  /**
+   * Record immutable `MetalRateHistory` entries whenever a rate value changes
+   * (default: `true`). Set to `false` to disable history recording.
+   */
+  enableRateHistory?: boolean;
+  /**
+   * Optional ISO 4217 currency allowlist (e.g. `['BDT']` for single-region stores).
+   * Restricts default seeding and rate-history recording to only these currencies.
+   */
+  allowedCurrencies?: string[];
 }
 
 export interface BengaliWeightInput {
@@ -88,6 +114,8 @@ export interface UpdateMetalRateInput {
 }
 
 export interface UpdateJewelleryPriceSettingsInput {
+  /** Optional ISO 4217 currency code (e.g. 'BDT', 'INR', 'USD'). Omit to update global fallback. */
+  currencyCode?: string | null;
   makingChargeType?: MakingChargeType;
   makingChargeValue?: number;
   defaultWastagePercent?: number;
@@ -102,6 +130,8 @@ export interface UpdateJewelleryPriceSettingsInput {
   rateSourceLabel?: string;
   taxLabel?: string;
   quoteUnit?: QuoteUnit;
+  enableRateHistory?: boolean;
+  allowedCurrencies?: string | null;
 }
 
 export interface JewelleryPriceBreakdown {
@@ -145,14 +175,34 @@ export interface SyncCatalogPricesResult {
 }
 
 export interface JewelleryCustomFieldValues {
+  isJewellery?: boolean | null;
   metalType?: string | null;
   goldPurity?: string | null;
   netWeightGrams?: number | null;
   grossWeight?: string | null;
   stoneWeight?: string | null;
   stoneValue?: number | null;
+  stoneValueByCurrency?: string | null;
   wastagePercent?: number | null;
   customMakingCharge?: number | null;
+  customMakingChargeByCurrency?: string | null;
+  hallmarkCert?: string | null;
+  hsnCode?: string | null;
+}
+
+export interface UpdateJewelleryVariantSpecsInput {
+  productVariantId: string;
+  isJewellery: boolean;
+  metalType?: MetalType | null;
+  goldPurity?: string | null;
+  netWeightGrams?: number | null;
+  grossWeight?: string | null;
+  stoneWeight?: string | null;
+  stoneValue?: number | null;
+  stoneValueByCurrency?: string | null;
+  customMakingCharge?: number | null;
+  customMakingChargeByCurrency?: string | null;
+  wastagePercent?: number | null;
   hallmarkCert?: string | null;
   hsnCode?: string | null;
 }

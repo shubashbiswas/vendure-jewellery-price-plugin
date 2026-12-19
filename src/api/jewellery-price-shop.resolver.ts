@@ -54,8 +54,12 @@ export class JewelleryPriceShopResolver {
   @Allow(Permission.Public)
   jewelleryPriceSettings(
     @Ctx() ctx: RequestContext,
+    @Args('currencyCode') currencyCode?: string,
   ): Promise<JewelleryPriceSettings> {
-    return this.settingsService.getSettings(ctx);
+    return this.settingsService.getSettings(
+      ctx,
+      currencyCode ?? ctx.currencyCode,
+    );
   }
 
   @Query()

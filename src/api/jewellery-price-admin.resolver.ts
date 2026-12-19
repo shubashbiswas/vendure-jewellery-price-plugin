@@ -16,6 +16,7 @@ import {
 } from '@vendure/core';
 import { manageJewelleryPricesPermission } from '../constants';
 import { JewelleryPriceSettings } from '../entities/jewellery-price-settings.entity';
+import { MetalRateHistory } from '../entities/metal-rate-history.entity';
 import { MetalRate } from '../entities/metal-rate.entity';
 import {
   JewelleryCatalogSyncService,
@@ -27,8 +28,10 @@ import { MetalRateService } from '../services/metal-rate.service';
 import {
   BengaliWeightInput,
   JewelleryPriceBreakdown,
+  MetalType,
   SyncCatalogPricesResult,
   UpdateJewelleryPriceSettingsInput,
+  UpdateJewelleryVariantSpecsInput,
   UpdateMetalRateInput,
   WeightUnit,
 } from '../types';
@@ -91,10 +94,36 @@ export class JewelleryPriceAdminResolver {
 
   @Query()
   @Allow(manageJewelleryPricesPermission.Permission, Permission.ReadCatalog)
+  metalRateHistory(
+    @Ctx() ctx: RequestContext,
+    @Args('currencyCode') currencyCode?: string,
+    @Args('metalType') metalType?: MetalType,
+    @Args('purity') purity?: string,
+    @Args('take') take?: number,
+  ): Promise<MetalRateHistory[]> {
+    return this.metalRateService.findHistory(ctx, {
+      currencyCode,
+      metalType,
+      purity,
+      take,
+    });
+  }
+
+  @Query()
+  @Allow(manageJewelleryPricesPermission.Permission, Permission.ReadCatalog)
   jewelleryPriceSettings(
     @Ctx() ctx: RequestContext,
+    @Args('currencyCode') currencyCode?: string,
   ): Promise<JewelleryPriceSettings> {
-    return this.settingsService.getSettings(ctx);
+    return this.settingsService.getSettings(ctx, currencyCode);
+  }
+
+  @Query()
+  @Allow(manageJewelleryPricesPermission.Permission, Permission.ReadCatalog)
+  allJewelleryPriceSettings(
+    @Ctx() ctx: RequestContext,
+  ): Promise<JewelleryPriceSettings[]> {
+    return this.settingsService.findAll(ctx);
   }
 
   @Query()
@@ -104,6 +133,12 @@ export class JewelleryPriceAdminResolver {
     @Args('productVariantId') productVariantId: string,
   ): Promise<JewelleryPriceBreakdown | null> {
     return this.pricingService.computeForVariantId(ctx, productVariantId);
+  }
+
+  @Query()
+  @Allow(Permission.Authenticated)
+  jewelleryFacetValueCode(): string | null {
+    return this.pricingService.getJewelleryFacetValueCode();
   }
 
   @Query()
@@ -151,6 +186,16 @@ export class JewelleryPriceAdminResolver {
     @Args('input') input: UpdateJewelleryPriceSettingsInput,
   ): Promise<JewelleryPriceSettings> {
     return this.settingsService.updateSettings(ctx, input);
+  }
+
+  @Mutation()
+  @Transaction()
+  @Allow(manageJewelleryPricesPermission.Permission)
+  updateJewelleryVariantSpecs(
+    @Ctx() ctx: RequestContext,
+    @Args('input') input: UpdateJewelleryVariantSpecsInput,
+  ): Promise<JewelleryPriceBreakdown | null> {
+    return this.pricingService.updateVariantJewellerySpecs(ctx, input);
   }
 
   @Mutation()

@@ -21,16 +21,21 @@ export class JewelleryOrderItemPriceStrategy
 {
   private pricingService!: JewelleryPricingService;
 
+  constructor(
+    private readonly fallbackStrategy?: OrderItemPriceCalculationStrategy,
+  ) {}
+
   init(injector: Injector): void {
     this.pricingService = injector.get(JewelleryPricingService);
+    this.fallbackStrategy?.init?.(injector);
   }
 
   async calculateUnitPrice(
     ctx: RequestContext,
     productVariant: ProductVariant,
-    _orderLineCustomFields: { [key: string]: unknown },
-    _order: Order,
-    _quantity: number,
+    orderLineCustomFields: { [key: string]: unknown },
+    order: Order,
+    quantity: number,
   ): Promise<PriceCalculationResult> {
     const breakdown = await this.pricingService.computeForVariant(
       ctx,
@@ -42,6 +47,16 @@ export class JewelleryOrderItemPriceStrategy
         price: breakdown.totalPriceMinorUnits,
         priceIncludesTax: breakdown.priceIncludesTax,
       };
+    }
+
+    if (this.fallbackStrategy) {
+      return this.fallbackStrategy.calculateUnitPrice(
+        ctx,
+        productVariant,
+        orderLineCustomFields,
+        order,
+        quantity,
+      );
     }
 
     return {

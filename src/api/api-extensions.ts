@@ -52,6 +52,7 @@ const commonTypes = gql`
     id: ID!
     createdAt: DateTime!
     updatedAt: DateTime!
+    currencyCode: String
     makingChargeType: MakingChargeType!
     makingChargeValue: Float!
     defaultWastagePercent: Float!
@@ -66,6 +67,8 @@ const commonTypes = gql`
     rateSourceLabel: String!
     taxLabel: String!
     quoteUnit: String!
+    enableRateHistory: Boolean!
+    allowedCurrencies: String
   }
 
   type JewelleryPriceBreakdown {
@@ -111,7 +114,7 @@ export const shopApiExtensions = gql`
   extend type Query {
     bajusRates(currencyCode: String): [MetalRate!]!
     metalRates(currencyCode: String, onlyActive: Boolean): [MetalRate!]!
-    jewelleryPriceSettings: JewelleryPriceSettings!
+    jewelleryPriceSettings(currencyCode: String): JewelleryPriceSettings!
     jewelleryPriceBreakdown(productVariantId: ID!): JewelleryPriceBreakdown
     convertBengaliWeightToGrams(input: BengaliWeightInput!): Float!
     convertWeightToGrams(value: Float!, unit: WeightUnit!): Float!
@@ -137,6 +140,7 @@ export const adminApiExtensions = gql`
   }
 
   input UpdateJewelleryPriceSettingsInput {
+    currencyCode: String
     makingChargeType: MakingChargeType
     makingChargeValue: Float
     defaultWastagePercent: Float
@@ -151,6 +155,8 @@ export const adminApiExtensions = gql`
     rateSourceLabel: String
     taxLabel: String
     quoteUnit: String
+    enableRateHistory: Boolean
+    allowedCurrencies: String
   }
 
   type SyncCatalogPricesResult {
@@ -161,13 +167,55 @@ export const adminApiExtensions = gql`
     updatedVariantIds: [ID!]!
   }
 
+  type MetalRateHistory implements Node {
+    id: ID!
+    createdAt: DateTime!
+    updatedAt: DateTime!
+    metalRateId: ID
+    metalType: JewelleryMetalType!
+    purity: String!
+    currencyCode: String!
+    previousRatePerGram: Float
+    newRatePerGram: Float!
+    deltaPerGram: Float!
+    changePercent: Float
+    effectiveDate: String
+    circularNote: String
+    changedByUserId: ID
+  }
+
   extend type Query {
     metalRates(onlyActive: Boolean, currencyCode: String): [MetalRate!]!
     metalRate(id: ID!): MetalRate
-    jewelleryPriceSettings: JewelleryPriceSettings!
+    metalRateHistory(
+      currencyCode: String
+      metalType: JewelleryMetalType
+      purity: String
+      take: Int
+    ): [MetalRateHistory!]!
+    jewelleryPriceSettings(currencyCode: String): JewelleryPriceSettings!
+    allJewelleryPriceSettings: [JewelleryPriceSettings!]!
     jewelleryPriceBreakdown(productVariantId: ID!): JewelleryPriceBreakdown
+    jewelleryFacetValueCode: String
     convertBengaliWeightToGrams(input: BengaliWeightInput!): Float!
     convertWeightToGrams(value: Float!, unit: WeightUnit!): Float!
+  }
+
+  input UpdateJewelleryVariantSpecsInput {
+    productVariantId: ID!
+    isJewellery: Boolean!
+    metalType: JewelleryMetalType
+    goldPurity: String
+    netWeightGrams: Float
+    grossWeight: String
+    stoneWeight: String
+    stoneValue: Int
+    stoneValueByCurrency: String
+    customMakingCharge: Int
+    customMakingChargeByCurrency: String
+    wastagePercent: Float
+    hallmarkCert: String
+    hsnCode: String
   }
 
   extend type Mutation {
@@ -176,6 +224,9 @@ export const adminApiExtensions = gql`
     updateJewelleryPriceSettings(
       input: UpdateJewelleryPriceSettingsInput!
     ): JewelleryPriceSettings!
+    updateJewelleryVariantSpecs(
+      input: UpdateJewelleryVariantSpecsInput!
+    ): JewelleryPriceBreakdown
     syncJewelleryCatalogPrices(dryRun: Boolean): SyncCatalogPricesResult!
     queueJewelleryCatalogSync(dryRun: Boolean): Job!
   }

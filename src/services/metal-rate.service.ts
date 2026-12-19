@@ -10,6 +10,8 @@ import {
   getPresetConfig,
   JEWELLERY_PRICE_PLUGIN_OPTIONS,
 } from '../constants';
+import { JewelleryPriceSettings } from '../entities/jewellery-price-settings.entity';
+import { MetalRateHistory } from '../entities/metal-rate-history.entity';
 import { MetalRate } from '../entities/metal-rate.entity';
 import {
   JewelleryPricePluginOptions,
@@ -44,37 +46,67 @@ export class MetalRateService implements OnApplicationBootstrap {
     try {
       const ctx = await this.requestContextService.create({ apiType: 'admin' });
       const repo = this.connection.getRepository(ctx, MetalRate);
-      const existingCount = await repo.count();
-      if (existingCount > 0) {
-        return;
-      }
-
-      const preset = getPresetConfig(this.options.marketPreset);
-      const currencyCode =
-        this.options.defaultCurrencyCode ?? preset.currencyCode;
-      const seeds = this.options.initialRates ?? preset.defaultRates;
       const today = new Date().toISOString().slice(0, 10);
 
-      for (const seed of seeds) {
-        await repo.save(
-          repo.create({
-            metalType: seed.metalType,
-            purity: seed.purity,
-            displayName: seed.displayName,
-            purityLabel: seed.purityLabel,
-            ratePerGram: seed.ratePerGram,
-            currencyCode,
-            effectiveDate: today,
-            circularNote: preset.circularNote,
-            isActive: true,
-          }),
-        );
+      const presetsToSeed =
+        this.options.seedMarketPresets && this.options.seedMarketPresets.length > 0
+          ? this.options.seedMarketPresets
+          : [this.options.marketPreset ?? 'BD'];
+
+      let totalSeeded = 0;
+
+      const allowed = this.getAllowedCurrencies();
+
+      for (const presetKey of presetsToSeed) {
+        const preset = getPresetConfig(presetKey);
+        const currencyCode = (
+          presetsToSeed.length === 1 && this.options.defaultCurrencyCode
+            ? this.options.defaultCurrencyCode
+            : preset.currencyCode
+        ).toUpperCase();
+        if (allowed && !allowed.has(currencyCode)) {
+          continue;
+        }
+        const seeds =
+          presetsToSeed.length === 1 && this.options.initialRates
+            ? this.options.initialRates
+            : preset.defaultRates;
+
+        for (const seed of seeds) {
+          const exists = await repo.findOne({
+            where: {
+              metalType: seed.metalType,
+              purity: seed.purity,
+              currencyCode,
+            },
+          });
+          if (exists) {
+            continue;
+          }
+
+          await repo.save(
+            repo.create({
+              metalType: seed.metalType,
+              purity: seed.purity,
+              displayName: seed.displayName,
+              purityLabel: seed.purityLabel,
+              ratePerGram: seed.ratePerGram,
+              currencyCode,
+              effectiveDate: today,
+              circularNote: preset.circularNote,
+              isActive: true,
+            }),
+          );
+          totalSeeded++;
+        }
       }
 
-      Logger.info(
-        `Seeded ${seeds.length} default metal rates for preset ${this.options.marketPreset ?? 'BD'} (${currencyCode}).`,
-        LOGGER_CTX,
-      );
+      if (totalSeeded > 0) {
+        Logger.info(
+          `Seeded ${totalSeeded} default metal rate(s) across presets: ${presetsToSeed.join(', ')}.`,
+          LOGGER_CTX,
+        );
+      }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
       Logger.warn(
@@ -201,6 +233,7 @@ export class MetalRateService implements OnApplicationBootstrap {
     ).toUpperCase();
 
     const repo = this.connection.getRepository(ctx, MetalRate);
+    const historyRepo = this.connection.getRepository(ctx, MetalRateHistory);
     let entity = await repo.findOne({
       where: {
         metalType: input.metalType,
@@ -208,6 +241,9 @@ export class MetalRateService implements OnApplicationBootstrap {
         currencyCode,
       },
     });
+
+    const isNew = !entity;
+    const previousRatePerGram = entity ? Number(entity.ratePerGram) : null;
 
     if (!entity) {
       entity = repo.create({
@@ -242,7 +278,109 @@ export class MetalRateService implements OnApplicationBootstrap {
       }
     }
 
-    return repo.save(entity);
+    const saved = await repo.save(entity);
+
+    // Record history strictly when:
+    // 1. Rate history service is enabled (DB setting takes precedence over plugin option)
+    // 2. Currency is within allowedCurrencies (if configured for single-region stores)
+    // 3. The actual ratePerGram value changed (ignore metadata-only or no-op saves)
+    let enableHistory = this.options.enableRateHistory !== false;
+    let allowed = this.getAllowedCurrencies();
+
+    try {
+      const settingsRepo = this.connection.getRepository(
+        ctx,
+        JewelleryPriceSettings,
+      );
+      const settings = await settingsRepo?.findOne?.({
+        where: { key: 'singleton' },
+      });
+      if (settings) {
+        enableHistory = Boolean(settings.enableRateHistory);
+        if (settings.allowedCurrencies !== undefined && settings.allowedCurrencies !== null) {
+          const parsed = settings.allowedCurrencies
+            .split(',')
+            .map((c) => c.trim().toUpperCase())
+            .filter(Boolean);
+          allowed = parsed.length > 0 ? new Set(parsed) : null;
+        }
+      }
+    } catch {
+      // Fall back to plugin init options when settings table is unavailable.
+    }
+
+    const isCurrencyAllowed =
+      !allowed || allowed.has(saved.currencyCode.toUpperCase());
+    const rateChanged =
+      isNew ||
+      previousRatePerGram === null ||
+      Math.abs(ratePerGram - previousRatePerGram) > 0.00001;
+
+    if (enableHistory && isCurrencyAllowed && rateChanged) {
+      const deltaPerGram =
+        previousRatePerGram === null
+          ? 0
+          : Math.round((ratePerGram - previousRatePerGram) * 10000) / 10000;
+      const changePercent =
+        previousRatePerGram !== null && previousRatePerGram > 0
+          ? Math.round((deltaPerGram / previousRatePerGram) * 10000) / 100
+          : null;
+
+      await historyRepo.save(
+        historyRepo.create({
+          metalRateId: String(saved.id),
+          metalType: saved.metalType,
+          purity: saved.purity,
+          currencyCode: saved.currencyCode,
+          previousRatePerGram,
+          newRatePerGram: ratePerGram,
+          deltaPerGram,
+          changePercent,
+          effectiveDate: saved.effectiveDate ?? null,
+          circularNote: saved.circularNote ?? null,
+          changedByUserId: ctx.activeUserId ? String(ctx.activeUserId) : null,
+        }),
+      );
+    }
+
+    return saved;
+  }
+
+  private getAllowedCurrencies(): Set<string> | null {
+    const list = this.options.allowedCurrencies;
+    if (!list || list.length === 0) {
+      return null;
+    }
+    return new Set(list.map((c) => c.trim().toUpperCase()).filter(Boolean));
+  }
+
+  async findHistory(
+    ctx: RequestContext,
+    options?: {
+      currencyCode?: string;
+      metalType?: MetalType;
+      purity?: string;
+      take?: number;
+    },
+  ): Promise<MetalRateHistory[]> {
+    const repo = this.connection.getRepository(ctx, MetalRateHistory);
+    const where: Record<string, unknown> = {};
+    if (options?.currencyCode) {
+      where.currencyCode = options.currencyCode.toUpperCase();
+    }
+    if (options?.metalType) {
+      where.metalType = options.metalType;
+    }
+    if (options?.purity) {
+      where.purity = options.purity;
+    }
+
+    const take = Math.min(Math.max(Number(options?.take ?? 100), 1), 500);
+    return repo.find({
+      where: Object.keys(where).length > 0 ? where : undefined,
+      order: { createdAt: 'DESC', id: 'DESC' },
+      take,
+    });
   }
 
   async bulkUpsert(

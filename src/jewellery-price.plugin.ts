@@ -18,6 +18,7 @@ import {
   manageJewelleryPricesPermission,
 } from './constants';
 import { JewelleryPriceSettings } from './entities/jewellery-price-settings.entity';
+import { MetalRateHistory } from './entities/metal-rate-history.entity';
 import { MetalRate } from './entities/metal-rate.entity';
 import { JewelleryCatalogSyncService } from './services/jewellery-catalog-sync.service';
 import { JewelleryPriceSettingsService } from './services/jewellery-price-settings.service';
@@ -42,7 +43,7 @@ import { JewelleryPricePluginOptions } from './types';
  */
 @VendurePlugin({
   imports: [PluginCommonModule],
-  entities: [MetalRate, JewelleryPriceSettings],
+  entities: [MetalRate, MetalRateHistory, JewelleryPriceSettings],
   providers: [
     {
       provide: JEWELLERY_PRICE_PLUGIN_OPTIONS,
@@ -76,13 +77,29 @@ import { JewelleryPricePluginOptions } from './types';
       manageJewelleryPricesPermission,
     ];
 
-    // 2. Extend ProductVariant custom fields for jewellery specs
+    // 2. Extend ProductVariant custom fields for jewellery specs (isolated in their own "Jewellery" tab)
     config.customFields.ProductVariant = [
       ...(config.customFields.ProductVariant ?? []),
+      {
+        name: 'isJewellery',
+        type: 'boolean',
+        defaultValue: false,
+        public: true,
+        ui: { tab: 'Jewellery' },
+        label: [{ languageCode: LanguageCode.en, value: 'Is Jewellery Item' }],
+        description: [
+          {
+            languageCode: LanguageCode.en,
+            value:
+              'Enable dynamic precious-metal pricing for this variant. Keep OFF for apparel or standard fixed-price products.',
+          },
+        ],
+      },
       {
         name: 'metalType',
         type: 'string',
         nullable: true,
+        ui: { tab: 'Jewellery' },
         options: [
           {
             value: 'Gold',
@@ -115,6 +132,7 @@ import { JewelleryPricePluginOptions } from './types';
         name: 'goldPurity',
         type: 'string',
         nullable: true,
+        ui: { tab: 'Jewellery' },
         options: [
           {
             value: '24K',
@@ -214,6 +232,7 @@ import { JewelleryPricePluginOptions } from './types';
         type: 'float',
         nullable: true,
         min: 0,
+        ui: { tab: 'Jewellery' },
         label: [
           { languageCode: LanguageCode.en, value: 'Net Metal Weight (g)' },
         ],
@@ -229,6 +248,7 @@ import { JewelleryPricePluginOptions } from './types';
         name: 'grossWeight',
         type: 'string',
         nullable: true,
+        ui: { tab: 'Jewellery' },
         label: [
           {
             languageCode: LanguageCode.en,
@@ -240,6 +260,7 @@ import { JewelleryPricePluginOptions } from './types';
         name: 'stoneWeight',
         type: 'string',
         nullable: true,
+        ui: { tab: 'Jewellery' },
         label: [
           { languageCode: LanguageCode.en, value: 'Stone / Diamond Weight' },
         ],
@@ -250,7 +271,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         defaultValue: 0,
         min: 0,
-        ui: { component: 'currency-form-input' },
+        ui: { component: 'currency-form-input', tab: 'Jewellery' },
         label: [
           {
             languageCode: LanguageCode.en,
@@ -266,11 +287,30 @@ import { JewelleryPricePluginOptions } from './types';
         ],
       },
       {
+        name: 'stoneValueByCurrency',
+        type: 'text',
+        nullable: true,
+        ui: { tab: 'Jewellery' },
+        label: [
+          {
+            languageCode: LanguageCode.en,
+            value: 'Stone Value by Currency (JSON)',
+          },
+        ],
+        description: [
+          {
+            languageCode: LanguageCode.en,
+            value:
+              'Optional per-currency overrides in minor units, e.g. {"BDT":500000,"INR":350000,"USD":4500}.',
+          },
+        ],
+      },
+      {
         name: 'customMakingCharge',
         type: 'int',
         nullable: true,
         min: 0,
-        ui: { component: 'currency-form-input' },
+        ui: { component: 'currency-form-input', tab: 'Jewellery' },
         label: [
           {
             languageCode: LanguageCode.en,
@@ -286,10 +326,30 @@ import { JewelleryPricePluginOptions } from './types';
         ],
       },
       {
+        name: 'customMakingChargeByCurrency',
+        type: 'text',
+        nullable: true,
+        ui: { tab: 'Jewellery' },
+        label: [
+          {
+            languageCode: LanguageCode.en,
+            value: 'Custom Making by Currency (JSON)',
+          },
+        ],
+        description: [
+          {
+            languageCode: LanguageCode.en,
+            value:
+              'Optional per-currency making charge overrides in minor units, e.g. {"BDT":150000,"INR":120000,"USD":2500}.',
+          },
+        ],
+      },
+      {
         name: 'wastagePercent',
         type: 'float',
         nullable: true,
         min: 0,
+        ui: { tab: 'Jewellery' },
         label: [
           {
             languageCode: LanguageCode.en,
@@ -308,6 +368,7 @@ import { JewelleryPricePluginOptions } from './types';
         name: 'hallmarkCert',
         type: 'string',
         nullable: true,
+        ui: { tab: 'Jewellery' },
         label: [
           {
             languageCode: LanguageCode.en,
@@ -319,6 +380,7 @@ import { JewelleryPricePluginOptions } from './types';
         name: 'hsnCode',
         type: 'string',
         nullable: true,
+        ui: { tab: 'Jewellery' },
         label: [
           {
             languageCode: LanguageCode.en,
@@ -334,7 +396,7 @@ import { JewelleryPricePluginOptions } from './types';
       },
     ];
 
-    // 3. Extend OrderLine custom fields for historical rate snapshotting
+    // 3. Extend OrderLine custom fields for historical rate snapshotting (isolated in "Jewellery Snapshot" tab)
     config.customFields.OrderLine = [
       ...(config.customFields.OrderLine ?? []),
       {
@@ -343,6 +405,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
+        ui: { tab: 'Jewellery Snapshot' },
         label: [
           { languageCode: LanguageCode.en, value: 'Snapshot Currency Code' },
         ],
@@ -353,6 +416,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
+        ui: { tab: 'Jewellery Snapshot' },
         label: [
           { languageCode: LanguageCode.en, value: 'Snapshot Metal Type' },
         ],
@@ -363,6 +427,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
+        ui: { tab: 'Jewellery Snapshot' },
         label: [{ languageCode: LanguageCode.en, value: 'Snapshot Purity' }],
       },
       {
@@ -371,6 +436,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
+        ui: { tab: 'Jewellery Snapshot' },
         label: [
           { languageCode: LanguageCode.en, value: 'Snapshot Net Weight (g)' },
         ],
@@ -381,7 +447,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
-        ui: { component: 'currency-form-input' },
+        ui: { component: 'currency-form-input', tab: 'Jewellery Snapshot' },
         label: [
           { languageCode: LanguageCode.en, value: 'Snapshot Rate / Gram' },
         ],
@@ -392,7 +458,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
-        ui: { component: 'currency-form-input' },
+        ui: { component: 'currency-form-input', tab: 'Jewellery Snapshot' },
         label: [
           { languageCode: LanguageCode.en, value: 'Snapshot Rate / Bhori' },
         ],
@@ -403,7 +469,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
-        ui: { component: 'currency-form-input' },
+        ui: { component: 'currency-form-input', tab: 'Jewellery Snapshot' },
         label: [
           { languageCode: LanguageCode.en, value: 'Snapshot Metal Value' },
         ],
@@ -414,7 +480,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
-        ui: { component: 'currency-form-input' },
+        ui: { component: 'currency-form-input', tab: 'Jewellery Snapshot' },
         label: [
           { languageCode: LanguageCode.en, value: 'Snapshot Wastage / VA' },
         ],
@@ -425,7 +491,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
-        ui: { component: 'currency-form-input' },
+        ui: { component: 'currency-form-input', tab: 'Jewellery Snapshot' },
         label: [
           { languageCode: LanguageCode.en, value: 'Snapshot Making Charge' },
         ],
@@ -436,7 +502,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
-        ui: { component: 'currency-form-input' },
+        ui: { component: 'currency-form-input', tab: 'Jewellery Snapshot' },
         label: [
           { languageCode: LanguageCode.en, value: 'Snapshot Stone Value' },
         ],
@@ -447,6 +513,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
+        ui: { tab: 'Jewellery Snapshot' },
         label: [{ languageCode: LanguageCode.en, value: 'Snapshot VAT Rate %' }],
       },
       {
@@ -455,7 +522,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
-        ui: { component: 'currency-form-input' },
+        ui: { component: 'currency-form-input', tab: 'Jewellery Snapshot' },
         label: [
           { languageCode: LanguageCode.en, value: 'Snapshot VAT Amount' },
         ],
@@ -466,7 +533,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
-        ui: { component: 'currency-form-input' },
+        ui: { component: 'currency-form-input', tab: 'Jewellery Snapshot' },
         label: [
           { languageCode: LanguageCode.en, value: 'Snapshot Total Price' },
         ],
@@ -477,6 +544,7 @@ import { JewelleryPricePluginOptions } from './types';
         nullable: true,
         readonly: true,
         public: true,
+        ui: { tab: 'Jewellery Snapshot' },
         label: [
           {
             languageCode: LanguageCode.en,
@@ -487,9 +555,13 @@ import { JewelleryPricePluginOptions } from './types';
     ];
 
     // 4. Register dynamic price calculation strategies
+    const existingOrderItemStrategy =
+      config.orderOptions?.orderItemPriceCalculationStrategy;
     config.orderOptions = {
       ...config.orderOptions,
-      orderItemPriceCalculationStrategy: new JewelleryOrderItemPriceStrategy(),
+      orderItemPriceCalculationStrategy: new JewelleryOrderItemPriceStrategy(
+        existingOrderItemStrategy,
+      ),
     };
     config.catalogOptions = {
       ...config.catalogOptions,
