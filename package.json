@@ -1,0 +1,69 @@
+{
+  "name": "vendure-jewellery-price",
+  "version": "1.0.0",
+  "description": "BAJUS-compliant dynamic jewellery price management plugin for Vendure v3 (gold/silver/platinum live rates, Bhori-Ana-Rotti-Point weight conversion, making charges, NBR 5% VAT, and order rate snapshotting).",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "require": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node -e \"const fs=require('fs');fs.cpSync('src/dashboard','dist/dashboard',{recursive:true});\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "vendure",
+    "vendure-plugin",
+    "jewellery",
+    "jewelry",
+    "gold",
+    "bajus",
+    "bangladesh",
+    "bhori",
+    "pricing",
+    "ecommerce"
+  ],
+  "author": "Shubash Biswas",
+  "license": "MIT",
+  "peerDependencies": {
+    "@nestjs/common": "^10.0.0 || ^11.0.0",
+    "@nestjs/core": "^10.0.0 || ^11.0.0",
+    "@nestjs/graphql": "^12.0.0 || ^13.0.0",
+    "@vendure/core": "^3.0.0",
+    "@vendure/dashboard": "^3.0.0",
+    "graphql": "^16.0.0",
+    "graphql-tag": "^2.12.0",
+    "typeorm": "^0.3.20"
+  },
+  "peerDependenciesMeta": {
+    "@vendure/dashboard": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@nestjs/common": "^11.0.0",
+    "@nestjs/core": "^11.0.0",
+    "@nestjs/graphql": "^13.0.0",
+    "@types/node": "^22.0.0",
+    "@vendure/core": "^3.1.0",
+    "graphql": "^16.9.0",
+    "graphql-tag": "^2.12.6",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.1",
+    "typeorm": "^0.3.20",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
