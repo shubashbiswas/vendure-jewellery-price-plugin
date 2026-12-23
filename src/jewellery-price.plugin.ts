@@ -368,11 +368,88 @@ import { JewelleryPricePluginOptions } from './types';
         name: 'hallmarkCert',
         type: 'string',
         nullable: true,
+        public: true,
         ui: { tab: 'Jewellery' },
         label: [
           {
             languageCode: LanguageCode.en,
             value: 'Hallmark Certificate No.',
+          },
+        ],
+      },
+      {
+        name: 'certifyingBody',
+        type: 'string',
+        nullable: true,
+        public: true,
+        ui: { tab: 'Jewellery' },
+        options: [
+          { value: 'GIA', label: [{ languageCode: LanguageCode.en, value: 'GIA' }] },
+          { value: 'IGI', label: [{ languageCode: LanguageCode.en, value: 'IGI' }] },
+          { value: 'BIS', label: [{ languageCode: LanguageCode.en, value: 'BIS Hallmark' }] },
+          { value: 'SGL', label: [{ languageCode: LanguageCode.en, value: 'SGL' }] },
+          { value: 'BAJUS', label: [{ languageCode: LanguageCode.en, value: 'BAJUS' }] },
+          { value: 'Other', label: [{ languageCode: LanguageCode.en, value: 'Other' }] },
+        ],
+        label: [
+          {
+            languageCode: LanguageCode.en,
+            value: 'Certifying Body',
+          },
+        ],
+      },
+      {
+        name: 'certificateUrl',
+        type: 'string',
+        nullable: true,
+        public: true,
+        ui: { tab: 'Jewellery' },
+        label: [
+          {
+            languageCode: LanguageCode.en,
+            value: 'Certificate URL / PDF Link',
+          },
+        ],
+        description: [
+          {
+            languageCode: LanguageCode.en,
+            value:
+              'Optional downloadable certificate PDF or lab verification link.',
+          },
+        ],
+      },
+      {
+        name: 'buybackEligible',
+        type: 'boolean',
+        defaultValue: true,
+        public: true,
+        ui: { tab: 'Jewellery' },
+        label: [
+          {
+            languageCode: LanguageCode.en,
+            value: 'Buyback / Exchange Eligible',
+          },
+        ],
+      },
+      {
+        name: 'buybackDeductionPercent',
+        type: 'float',
+        nullable: true,
+        min: 0,
+        max: 100,
+        public: true,
+        ui: { tab: 'Jewellery' },
+        label: [
+          {
+            languageCode: LanguageCode.en,
+            value: 'Buyback Deduction (%)',
+          },
+        ],
+        description: [
+          {
+            languageCode: LanguageCode.en,
+            value:
+              'Percentage deducted from live metal value on buyback/exchange (e.g. 10 for 10%).',
           },
         ],
       },
@@ -549,6 +626,91 @@ import { JewelleryPricePluginOptions } from './types';
           {
             languageCode: LanguageCode.en,
             value: 'Snapshot BAJUS Effective Date',
+          },
+        ],
+      },
+      {
+        name: 'snapshotHallmarkCert',
+        type: 'string',
+        nullable: true,
+        readonly: true,
+        public: true,
+        ui: { tab: 'Jewellery Snapshot' },
+        label: [
+          {
+            languageCode: LanguageCode.en,
+            value: 'Snapshot Hallmark Certificate No.',
+          },
+        ],
+      },
+      {
+        name: 'snapshotCertifyingBody',
+        type: 'string',
+        nullable: true,
+        readonly: true,
+        public: true,
+        ui: { tab: 'Jewellery Snapshot' },
+        label: [
+          {
+            languageCode: LanguageCode.en,
+            value: 'Snapshot Certifying Body',
+          },
+        ],
+      },
+      {
+        name: 'snapshotCertificateUrl',
+        type: 'string',
+        nullable: true,
+        readonly: true,
+        public: true,
+        ui: { tab: 'Jewellery Snapshot' },
+        label: [
+          {
+            languageCode: LanguageCode.en,
+            value: 'Snapshot Certificate URL',
+          },
+        ],
+      },
+      // 4. Customer personalization fields (editable on OrderLine)
+      {
+        name: 'engravingText',
+        type: 'string',
+        nullable: true,
+        length: 60,
+        public: true,
+        ui: { tab: 'Jewellery Personalization' },
+        label: [
+          {
+            languageCode: LanguageCode.en,
+            value: 'Engraving Text',
+          },
+        ],
+      },
+      {
+        name: 'customSizingNote',
+        type: 'string',
+        nullable: true,
+        length: 120,
+        public: true,
+        ui: { tab: 'Jewellery Personalization' },
+        label: [
+          {
+            languageCode: LanguageCode.en,
+            value: 'Custom Ring / Chain Size Note',
+          },
+        ],
+      },
+      {
+        name: 'giftMessage',
+        type: 'string',
+        nullable: true,
+        length: 255,
+        public: true,
+        ui: { tab: 'Jewellery Personalization' },
+        label: [
+          {
+            languageCode: LanguageCode.en,
+            value: 'Gift Message',
           },
         ],
       },

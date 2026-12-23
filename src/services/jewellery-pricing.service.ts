@@ -177,7 +177,7 @@ export class JewelleryPricingService implements OnApplicationBootstrap {
         ? Number(customFields.wastagePercent)
         : Number(settings.defaultWastagePercent ?? 0);
 
-    return computeJewelleryPriceBreakdown({
+    const breakdown = computeJewelleryPriceBreakdown({
       productVariantId: String(variant.id),
       currencyCode: rate.currencyCode,
       metalType,
@@ -198,6 +198,32 @@ export class JewelleryPricingService implements OnApplicationBootstrap {
       effectiveDate: rate.effectiveDate ?? settings.effectiveDate,
       circularNote: rate.circularNote ?? settings.circularNote,
     });
+
+    if (!breakdown) {
+      return null;
+    }
+
+    const buybackEligible = customFields.buybackEligible !== false;
+    const rawDeduction =
+      customFields.buybackDeductionPercent !== undefined &&
+      customFields.buybackDeductionPercent !== null
+        ? Number(customFields.buybackDeductionPercent)
+        : 0;
+    const deductionPercent = Math.min(100, Math.max(0, rawDeduction));
+    const estimatedBuybackValue = buybackEligible
+      ? Math.round(breakdown.metalValue * (1 - deductionPercent / 100) * 100) /
+        100
+      : undefined;
+
+    return {
+      ...breakdown,
+      hallmarkCert: customFields.hallmarkCert ?? undefined,
+      certifyingBody: customFields.certifyingBody ?? undefined,
+      certificateUrl: customFields.certificateUrl ?? undefined,
+      buybackEligible,
+      buybackDeductionPercent: deductionPercent,
+      estimatedBuybackValue,
+    };
   }
 
   /**
@@ -253,6 +279,14 @@ export class JewelleryPricingService implements OnApplicationBootstrap {
         ? (input.wastagePercent ?? null)
         : null,
       hallmarkCert: input.isJewellery ? (input.hallmarkCert ?? null) : null,
+      certifyingBody: input.isJewellery ? (input.certifyingBody ?? null) : null,
+      certificateUrl: input.isJewellery ? (input.certificateUrl ?? null) : null,
+      buybackEligible: input.isJewellery
+        ? input.buybackEligible !== false
+        : false,
+      buybackDeductionPercent: input.isJewellery
+        ? (input.buybackDeductionPercent ?? null)
+        : null,
       hsnCode: input.isJewellery ? (input.hsnCode ?? null) : null,
     };
 
@@ -475,6 +509,9 @@ export class JewelleryPricingService implements OnApplicationBootstrap {
         ),
         snapshotTotalPrice: breakdown.totalPriceMinorUnits,
         snapshotEffectiveDate: breakdown.effectiveDate ?? null,
+        snapshotHallmarkCert: breakdown.hallmarkCert ?? null,
+        snapshotCertifyingBody: breakdown.certifyingBody ?? null,
+        snapshotCertificateUrl: breakdown.certificateUrl ?? null,
       } as OrderLine['customFields'];
 
       await lineRepo.save(line);

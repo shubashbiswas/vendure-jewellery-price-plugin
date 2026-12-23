@@ -164,6 +164,12 @@ export interface JewelleryPriceBreakdown {
   priceIncludesTax: boolean;
   effectiveDate?: string;
   circularNote?: string;
+  hallmarkCert?: string;
+  certifyingBody?: string;
+  certificateUrl?: string;
+  buybackEligible?: boolean;
+  buybackDeductionPercent?: number;
+  estimatedBuybackValue?: number;
 }
 
 export interface SyncCatalogPricesResult {
@@ -187,6 +193,10 @@ export interface JewelleryCustomFieldValues {
   customMakingCharge?: number | null;
   customMakingChargeByCurrency?: string | null;
   hallmarkCert?: string | null;
+  certifyingBody?: string | null;
+  certificateUrl?: string | null;
+  buybackEligible?: boolean | null;
+  buybackDeductionPercent?: number | null;
   hsnCode?: string | null;
 }
 
@@ -204,5 +214,9 @@ export interface UpdateJewelleryVariantSpecsInput {
   customMakingChargeByCurrency?: string | null;
   wastagePercent?: number | null;
   hallmarkCert?: string | null;
+  certifyingBody?: string | null;
+  certificateUrl?: string | null;
+  buybackEligible?: boolean | null;
+  buybackDeductionPercent?: number | null;
   hsnCode?: string | null;
 }

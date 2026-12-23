@@ -1,3 +1,4 @@
+import type { DocumentNode } from 'graphql';
 import gql from 'graphql-tag';
 
 const commonTypes = gql`
@@ -98,6 +99,12 @@ const commonTypes = gql`
     priceIncludesTax: Boolean!
     effectiveDate: String
     circularNote: String
+    hallmarkCert: String
+    certifyingBody: String
+    certificateUrl: String
+    buybackEligible: Boolean
+    buybackDeductionPercent: Float
+    estimatedBuybackValue: Float
   }
 
   input BengaliWeightInput {
@@ -108,7 +115,7 @@ const commonTypes = gql`
   }
 `;
 
-export const shopApiExtensions = gql`
+export const shopApiExtensions: DocumentNode = gql`
   ${commonTypes}
 
   extend type Query {
@@ -121,7 +128,7 @@ export const shopApiExtensions = gql`
   }
 `;
 
-export const adminApiExtensions = gql`
+export const adminApiExtensions: DocumentNode = gql`
   ${commonTypes}
 
   input UpdateMetalRateInput {
@@ -215,6 +222,10 @@ export const adminApiExtensions = gql`
     customMakingChargeByCurrency: String
     wastagePercent: Float
     hallmarkCert: String
+    certifyingBody: String
+    certificateUrl: String
+    buybackEligible: Boolean
+    buybackDeductionPercent: Float
     hsnCode: String
   }
 
