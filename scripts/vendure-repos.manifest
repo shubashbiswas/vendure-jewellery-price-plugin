@@ -1,8 +1,8 @@
 # Manifest of Vendure repositories synced by scripts/sync-vendure-plugins.sh
 # Format: <vertical>|<absolute-repo-path>
 # Add new fork-mode Tier-3 dedicated repos here to keep bridge plugins & jewellery-price in parity.
-jewelry|/home/shubash/vendure-jewelry-template
+jewelry|/home/shubash/vendure-jewelry-shared-template
 jewelry|/home/shubash/vendure-jewelry-dedicated-template
 jewelry|/home/shubash/vendure-muktajewellers
-fashion|/home/shubash/vendure-fashion-template
+fashion|/home/shubash/vendure-fashion-shared-template
 fashion|/home/shubash/vendure-fashion-dedicated-template

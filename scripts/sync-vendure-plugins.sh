@@ -6,8 +6,8 @@ MODE="${1:---check}"
 MANIFEST="${2:-$SCRIPT_DIR/vendure-repos.manifest}"
 
 JEWELLERY_PRICE_SRC="/home/shubash/vendure-jewellery-price"
-JEWELRY_TEMPLATE="/home/shubash/vendure-jewelry-template"
-FASHION_TEMPLATE="/home/shubash/vendure-fashion-template"
+JEWELRY_TEMPLATE="/home/shubash/vendure-jewelry-shared-template"
+FASHION_TEMPLATE="/home/shubash/vendure-fashion-shared-template"
 
 if [[ ! -f "$MANIFEST" ]]; then
   echo "ERROR: Manifest not found at $MANIFEST" >&2
