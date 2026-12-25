@@ -1,6 +1,9 @@
 export { JewelleryPricePlugin } from './jewellery-price.plugin';
 export {
   JEWELLERY_PRICE_PLUGIN_OPTIONS,
+  GLOBAL_CHANNEL_SCOPE,
+  resolveChannelScope,
+  buildSettingsKey,
   WEIGHT_CONSTANTS,
   DEFAULT_METAL_RATES,
   INDIA_DEFAULT_METAL_RATES,

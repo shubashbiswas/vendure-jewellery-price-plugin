@@ -7,8 +7,11 @@ import {
   UserInputError,
 } from '@vendure/core';
 import {
+  buildSettingsKey,
   getPresetConfig,
+  GLOBAL_CHANNEL_SCOPE,
   JEWELLERY_PRICE_PLUGIN_OPTIONS,
+  resolveChannelScope,
 } from '../constants';
 import { JewelleryPriceSettings } from '../entities/jewellery-price-settings.entity';
 import { MetalRateHistory } from '../entities/metal-rate-history.entity';
@@ -75,6 +78,7 @@ export class MetalRateService implements OnApplicationBootstrap {
         for (const seed of seeds) {
           const exists = await repo.findOne({
             where: {
+              channelScope: GLOBAL_CHANNEL_SCOPE,
               metalType: seed.metalType,
               purity: seed.purity,
               currencyCode,
@@ -86,6 +90,7 @@ export class MetalRateService implements OnApplicationBootstrap {
 
           await repo.save(
             repo.create({
+              channelScope: GLOBAL_CHANNEL_SCOPE,
               metalType: seed.metalType,
               purity: seed.purity,
               displayName: seed.displayName,
@@ -116,25 +121,102 @@ export class MetalRateService implements OnApplicationBootstrap {
     }
   }
 
+  private getScope(ctx: RequestContext): string {
+    return resolveChannelScope(ctx, Boolean(this.options.multiTenantMode));
+  }
+
+  /**
+   * Copies platform `'__global__'` rates (optionally filtered to a single currency)
+   * into the active channel's own editable scope so new tenants start live and
+   * can customize rates independently without affecting any other channel.
+   */
+  async seedChannelDefaults(
+    ctx: RequestContext,
+    currencyCode?: string,
+  ): Promise<number> {
+    const channelScope = this.getScope(ctx);
+    if (channelScope === GLOBAL_CHANNEL_SCOPE) {
+      return 0;
+    }
+    const repo = this.connection.getRepository(ctx, MetalRate);
+    const sourceWhere: Record<string, unknown> = {
+      channelScope: GLOBAL_CHANNEL_SCOPE,
+    };
+    if (currencyCode) {
+      sourceWhere.currencyCode = currencyCode.toUpperCase();
+    }
+    const globals = await repo.find({ where: sourceWhere });
+    let created = 0;
+    for (const g of globals) {
+      const exists = await repo.findOne({
+        where: {
+          channelScope,
+          metalType: g.metalType,
+          purity: g.purity,
+          currencyCode: g.currencyCode,
+        },
+      });
+      if (exists) continue;
+      await repo.save(
+        repo.create({
+          channelScope,
+          metalType: g.metalType,
+          purity: g.purity,
+          displayName: g.displayName,
+          purityLabel: g.purityLabel,
+          ratePerGram: Number(g.ratePerGram),
+          currencyCode: g.currencyCode,
+          effectiveDate: g.effectiveDate ?? new Date().toISOString().slice(0, 10),
+          circularNote: g.circularNote ?? null,
+          isActive: g.isActive,
+        }),
+      );
+      created++;
+    }
+    return created;
+  }
+
   async findAll(
     ctx: RequestContext,
     onlyActive = false,
     currencyCode?: string,
   ): Promise<MetalRate[]> {
     const repo = this.connection.getRepository(ctx, MetalRate);
-    const where: Record<string, unknown> = {};
-    if (onlyActive) where.isActive = true;
-    if (currencyCode) where.currencyCode = currencyCode.toUpperCase();
+    const channelScope = this.getScope(ctx);
+    const baseWhere: Record<string, unknown> = {};
+    if (onlyActive) baseWhere.isActive = true;
+    if (currencyCode) baseWhere.currencyCode = currencyCode.toUpperCase();
 
-    return repo.find({
-      where: Object.keys(where).length > 0 ? where : undefined,
+    const scopedRows = await repo.find({
+      where: { ...baseWhere, channelScope },
       order: { currencyCode: 'ASC', metalType: 'ASC', ratePerGram: 'DESC' },
     });
+
+    // If a newly created tenant channel has zero rows of its own (even inactive ones),
+    // fall back read-only to platform global defaults until seeded or edited.
+    if (scopedRows.length === 0 && channelScope !== GLOBAL_CHANNEL_SCOPE) {
+      const ownCountWhere: Record<string, unknown> = { channelScope };
+      if (currencyCode) ownCountWhere.currencyCode = currencyCode.toUpperCase();
+      const anyOwnRows = await repo.find({ where: ownCountWhere });
+      if (anyOwnRows.length === 0) {
+        return repo.find({
+          where: { ...baseWhere, channelScope: GLOBAL_CHANNEL_SCOPE },
+          order: { currencyCode: 'ASC', metalType: 'ASC', ratePerGram: 'DESC' },
+        });
+      }
+    }
+
+    return scopedRows;
   }
 
   async findOne(ctx: RequestContext, id: string): Promise<MetalRate | null> {
     const repo = this.connection.getRepository(ctx, MetalRate);
-    return repo.findOne({ where: { id } });
+    const channelScope = this.getScope(ctx);
+    const row = await repo.findOne({ where: { id, channelScope } });
+    if (row || channelScope === GLOBAL_CHANNEL_SCOPE) {
+      return row;
+    }
+    return null;
   }
 
   async findByMetalAndPurity(
@@ -144,6 +226,7 @@ export class MetalRateService implements OnApplicationBootstrap {
     currencyCode?: string,
   ): Promise<MetalRate | null> {
     const repo = this.connection.getRepository(ctx, MetalRate);
+    const channelScope = this.getScope(ctx);
     const preset = getPresetConfig(this.options.marketPreset);
     const preferredCurrency = (
       currencyCode ||
@@ -152,28 +235,42 @@ export class MetalRateService implements OnApplicationBootstrap {
       preset.currencyCode
     ).toUpperCase();
 
-    // First look in the preferred currency (e.g. INR, USD, BDT)
-    let rates = await repo.find({
-      where: { metalType, currencyCode: preferredCurrency, isActive: true },
-    });
+    const candidateScopes =
+      channelScope === GLOBAL_CHANNEL_SCOPE
+        ? [GLOBAL_CHANNEL_SCOPE]
+        : [channelScope, GLOBAL_CHANNEL_SCOPE];
 
-    // If no rates exist for the channel currency, fall back to configured default currency
-    if (rates.length === 0) {
+    let rates: MetalRate[] = [];
+    for (const scope of candidateScopes) {
+      rates = await repo.find({
+        where: {
+          channelScope: scope,
+          metalType,
+          currencyCode: preferredCurrency,
+          isActive: true,
+        },
+      });
+      if (rates.length > 0) break;
+
       const fallbackCurrency = (
         this.options.defaultCurrencyCode ?? preset.currencyCode
       ).toUpperCase();
       if (fallbackCurrency !== preferredCurrency) {
         rates = await repo.find({
-          where: { metalType, currencyCode: fallbackCurrency, isActive: true },
+          where: {
+            channelScope: scope,
+            metalType,
+            currencyCode: fallbackCurrency,
+            isActive: true,
+          },
         });
+        if (rates.length > 0) break;
       }
-    }
 
-    // Final fallback: any active rate for this metal
-    if (rates.length === 0) {
       rates = await repo.find({
-        where: { metalType, isActive: true },
+        where: { channelScope: scope, metalType, isActive: true },
       });
+      if (rates.length > 0) break;
     }
 
     if (rates.length === 0) {
@@ -232,10 +329,12 @@ export class MetalRateService implements OnApplicationBootstrap {
       preset.currencyCode
     ).toUpperCase();
 
+    const channelScope = this.getScope(ctx);
     const repo = this.connection.getRepository(ctx, MetalRate);
     const historyRepo = this.connection.getRepository(ctx, MetalRateHistory);
     let entity = await repo.findOne({
       where: {
+        channelScope,
         metalType: input.metalType,
         purity: input.purity,
         currencyCode,
@@ -247,6 +346,7 @@ export class MetalRateService implements OnApplicationBootstrap {
 
     if (!entity) {
       entity = repo.create({
+        channelScope,
         metalType: input.metalType,
         purity: input.purity,
         displayName:
@@ -292,9 +392,16 @@ export class MetalRateService implements OnApplicationBootstrap {
         ctx,
         JewelleryPriceSettings,
       );
-      const settings = await settingsRepo?.findOne?.({
-        where: { key: 'singleton' },
+      const scopedSettings = await settingsRepo?.findOne?.({
+        where: { key: buildSettingsKey(channelScope, null) },
       });
+      const settings =
+        scopedSettings ??
+        (channelScope !== GLOBAL_CHANNEL_SCOPE
+          ? await settingsRepo?.findOne?.({
+              where: { key: buildSettingsKey(GLOBAL_CHANNEL_SCOPE, null) },
+            })
+          : null);
       if (settings) {
         enableHistory = Boolean(settings.enableRateHistory);
         if (settings.allowedCurrencies !== undefined && settings.allowedCurrencies !== null) {
@@ -328,6 +435,7 @@ export class MetalRateService implements OnApplicationBootstrap {
 
       await historyRepo.save(
         historyRepo.create({
+          channelScope,
           metalRateId: String(saved.id),
           metalType: saved.metalType,
           purity: saved.purity,
@@ -364,7 +472,9 @@ export class MetalRateService implements OnApplicationBootstrap {
     },
   ): Promise<MetalRateHistory[]> {
     const repo = this.connection.getRepository(ctx, MetalRateHistory);
-    const where: Record<string, unknown> = {};
+    const where: Record<string, unknown> = {
+      channelScope: this.getScope(ctx),
+    };
     if (options?.currencyCode) {
       where.currencyCode = options.currencyCode.toUpperCase();
     }

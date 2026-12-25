@@ -3,16 +3,19 @@ import { Column, Entity, Index } from 'typeorm';
 import { MetalType } from '../types';
 
 /**
- * Stores live precious metal rates scoped by `(metalType, purity, currencyCode)`
- * so a single Vendure instance can serve Bangladesh (BDT), India (INR), and
- * global markets (USD/AED/GBP/EUR) simultaneously.
+ * Stores live precious metal rates scoped by `(channelScope, metalType, purity, currencyCode)`.
+ * `'__global__'` stores platform-wide defaults (and all rates in single-tenant mode);
+ * non-default channels in multi-tenant mode store editable overrides under `String(channel.id)`.
  */
 @Entity('jewellery_metal_rate')
-@Index(['metalType', 'purity', 'currencyCode'], { unique: true })
+@Index(['channelScope', 'metalType', 'purity', 'currencyCode'], { unique: true })
 export class MetalRate extends VendureEntity {
   constructor(input?: DeepPartial<MetalRate>) {
     super(input);
   }
+
+  @Column({ type: 'varchar', length: 64, default: '__global__' })
+  channelScope: string;
 
   @Column({ type: 'varchar', length: 32 })
   metalType: MetalType;

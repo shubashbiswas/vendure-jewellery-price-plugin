@@ -1,20 +1,25 @@
 import { DeepPartial, VendureEntity } from '@vendure/core';
-import { Column, Entity } from 'typeorm';
+import { Column, Entity, Index } from 'typeorm';
 import { QuoteUnit } from '../constants';
 import { MakingChargeType, VatPricingMode } from '../types';
 
 /**
- * Singleton configuration entity for global making charge, wastage (VA),
+ * Configuration entity for making charge, wastage (VA),
  * tax rules (BD NBR VAT / India GST / Global VAT), and regional UI display labels.
+ * Scoped by `channelScope` (`'__global__'` fallback or `String(channel.id)` override in multi-tenant mode).
  */
 @Entity('jewellery_price_settings')
+@Index(['channelScope', 'currencyCode'])
 export class JewelleryPriceSettings extends VendureEntity {
   constructor(input?: DeepPartial<JewelleryPriceSettings>) {
     super(input);
   }
 
-  @Column({ type: 'varchar', length: 32, default: 'singleton', unique: true })
+  @Column({ type: 'varchar', length: 128, default: 'singleton', unique: true })
   key: string;
+
+  @Column({ type: 'varchar', length: 64, default: '__global__' })
+  channelScope: string;
 
   /**
    * Optional ISO 4217 currency code scoping this settings record (e.g. "BDT", "INR", "USD").

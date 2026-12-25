@@ -7,8 +7,11 @@ import {
   UserInputError,
 } from '@vendure/core';
 import {
+  buildSettingsKey,
   getPresetConfig,
+  GLOBAL_CHANNEL_SCOPE,
   JEWELLERY_PRICE_PLUGIN_OPTIONS,
+  resolveChannelScope,
 } from '../constants';
 import { JewelleryPriceSettings } from '../entities/jewellery-price-settings.entity';
 import {
@@ -53,6 +56,7 @@ export class JewelleryPriceSettingsService implements OnApplicationBootstrap {
         await repo.save(
           repo.create({
             key,
+            channelScope: GLOBAL_CHANNEL_SCOPE,
             currencyCode: code,
             makingChargeType: preset.makingChargeType,
             makingChargeValue: preset.makingChargeValue,
@@ -87,10 +91,76 @@ export class JewelleryPriceSettingsService implements OnApplicationBootstrap {
     }
   }
 
+  private getScope(ctx: RequestContext): string {
+    return resolveChannelScope(ctx, Boolean(this.options.multiTenantMode));
+  }
+
+  /**
+   * Copies platform `'__global__'` settings into the active channel's editable scope
+   * when provisioning a new tenant channel in multi-tenant mode.
+   */
+  async seedChannelDefaults(
+    ctx: RequestContext,
+    currencyCode?: string | null,
+  ): Promise<JewelleryPriceSettings> {
+    const channelScope = this.getScope(ctx);
+    const normalizedCode = currencyCode?.trim().toUpperCase() || null;
+    if (channelScope === GLOBAL_CHANNEL_SCOPE) {
+      return this.getSettings(ctx, normalizedCode);
+    }
+    const repo = this.connection.getRepository(ctx, JewelleryPriceSettings);
+    const key = buildSettingsKey(channelScope, normalizedCode);
+    const existing = await repo.findOne({ where: { key } });
+    if (existing) {
+      return existing;
+    }
+    const fallback = await this.getSettings(ctx, normalizedCode);
+    return repo.save(
+      repo.create({
+        key,
+        channelScope,
+        currencyCode: normalizedCode,
+        makingChargeType: fallback.makingChargeType,
+        makingChargeValue: fallback.makingChargeValue,
+        defaultWastagePercent: fallback.defaultWastagePercent,
+        enableGovtVat: fallback.enableGovtVat,
+        govtVatRate: fallback.govtVatRate,
+        enableSplitTax: fallback.enableSplitTax,
+        makingChargeTaxRate: fallback.makingChargeTaxRate,
+        vatPricingMode: fallback.vatPricingMode,
+        effectiveDate: fallback.effectiveDate,
+        circularNote: fallback.circularNote,
+        currencySymbol: fallback.currencySymbol,
+        rateSourceLabel: fallback.rateSourceLabel,
+        taxLabel: fallback.taxLabel,
+        quoteUnit: fallback.quoteUnit,
+        enableRateHistory: fallback.enableRateHistory,
+        allowedCurrencies: fallback.allowedCurrencies,
+      }),
+    );
+  }
+
   async findAll(ctx: RequestContext): Promise<JewelleryPriceSettings[]> {
     const repo = this.connection.getRepository(ctx, JewelleryPriceSettings);
-    await this.getSettings(ctx);
-    return repo.find({ order: { currencyCode: 'ASC', id: 'ASC' } });
+    const channelScope = this.getScope(ctx);
+    const scoped = await repo.find({
+      where: { channelScope },
+      order: { currencyCode: 'ASC', id: 'ASC' },
+    });
+    if (scoped.length > 0 || channelScope === GLOBAL_CHANNEL_SCOPE) {
+      if (scoped.length === 0) {
+        await this.getSettings(ctx);
+        return repo.find({
+          where: { channelScope: GLOBAL_CHANNEL_SCOPE },
+          order: { currencyCode: 'ASC', id: 'ASC' },
+        });
+      }
+      return scoped;
+    }
+    return repo.find({
+      where: { channelScope: GLOBAL_CHANNEL_SCOPE },
+      order: { currencyCode: 'ASC', id: 'ASC' },
+    });
   }
 
   async getSettings(
@@ -98,7 +168,21 @@ export class JewelleryPriceSettingsService implements OnApplicationBootstrap {
     currencyCode?: string | null,
   ): Promise<JewelleryPriceSettings> {
     const repo = this.connection.getRepository(ctx, JewelleryPriceSettings);
+    const channelScope = this.getScope(ctx);
     const normalizedCode = currencyCode?.trim().toUpperCase() || null;
+
+    if (channelScope !== GLOBAL_CHANNEL_SCOPE) {
+      if (normalizedCode) {
+        const tenantRegional = await repo.findOne({
+          where: { key: buildSettingsKey(channelScope, normalizedCode) },
+        });
+        if (tenantRegional) return tenantRegional;
+      }
+      const tenantDefault = await repo.findOne({
+        where: { key: buildSettingsKey(channelScope, null) },
+      });
+      if (tenantDefault) return tenantDefault;
+    }
 
     if (normalizedCode) {
       const regional = await repo.findOne({
@@ -115,6 +199,7 @@ export class JewelleryPriceSettingsService implements OnApplicationBootstrap {
       const preset = getPresetConfig(this.options.marketPreset);
       settings = repo.create({
         key: SINGLETON_KEY,
+        channelScope: GLOBAL_CHANNEL_SCOPE,
         currencyCode: null,
         makingChargeType: preset.makingChargeType,
         makingChargeValue: preset.makingChargeValue,
@@ -173,18 +258,20 @@ export class JewelleryPriceSettingsService implements OnApplicationBootstrap {
     }
 
     const repo = this.connection.getRepository(ctx, JewelleryPriceSettings);
+    const channelScope = this.getScope(ctx);
     const targetCurrency = input.currencyCode?.trim().toUpperCase() || null;
+    const targetKey = buildSettingsKey(channelScope, targetCurrency);
     let settings: JewelleryPriceSettings;
 
-    if (targetCurrency) {
-      const key = `currency:${targetCurrency}`;
-      const existing = await repo.findOne({ where: { key } });
+    if (targetCurrency || channelScope !== GLOBAL_CHANNEL_SCOPE) {
+      const existing = await repo.findOne({ where: { key: targetKey } });
       if (existing) {
         settings = existing;
       } else {
-        const fallback = await this.getSettings(ctx);
+        const fallback = await this.getSettings(ctx, targetCurrency);
         settings = repo.create({
-          key,
+          key: targetKey,
+          channelScope,
           currencyCode: targetCurrency,
           makingChargeType: fallback.makingChargeType,
           makingChargeValue: fallback.makingChargeValue,

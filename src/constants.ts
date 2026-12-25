@@ -8,8 +8,50 @@ export const JEWELLERY_PRICE_PLUGIN_OPTIONS = Symbol(
 );
 
 /**
+ * Sentinel scope value stored in `channelScope` for platform-wide fallback rows
+ * (avoids PostgreSQL NULL-distinctness quirks in composite UNIQUE indexes).
+ */
+export const GLOBAL_CHANNEL_SCOPE = '__global__';
+
+/**
+ * Resolve the storage scope for rates, settings, and history rows.
+ * - Single-tenant mode (default) always uses `GLOBAL_CHANNEL_SCOPE`.
+ * - Multi-tenant mode scopes non-default channels to `String(ctx.channelId)` while
+ *   keeping `__default_channel__` mapped to `GLOBAL_CHANNEL_SCOPE` (platform defaults).
+ */
+export function resolveChannelScope(
+  ctx: { channelId?: string | number | null; channel?: { code?: string | null } | null },
+  multiTenantMode = false,
+): string {
+  if (!multiTenantMode) {
+    return GLOBAL_CHANNEL_SCOPE;
+  }
+  const channelCode = ctx.channel?.code;
+  if (!ctx.channelId || !channelCode || channelCode === '__default_channel__') {
+    return GLOBAL_CHANNEL_SCOPE;
+  }
+  return String(ctx.channelId);
+}
+
+/**
+ * Deterministic unique key for `JewelleryPriceSettings` scoped by channel and optional currency.
+ */
+export function buildSettingsKey(
+  channelScope: string,
+  currencyCode?: string | null,
+): string {
+  const normCurrency = currencyCode?.trim().toUpperCase() || null;
+  if (channelScope === GLOBAL_CHANNEL_SCOPE) {
+    return normCurrency ? `currency:${normCurrency}` : 'singleton';
+  }
+  return normCurrency
+    ? `channel:${channelScope}:currency:${normCurrency}`
+    : `channel:${channelScope}`;
+}
+
+/**
  * Regional & global precious-metal weight conversion constants (in grams).
- * - BAJUS Bhori / Tola : 11.664 g (16 Ana, 96 Rotti, 1000 Point)
+ * - BAJUS Bhori / Tola : 11.664 g (16 Ana, 96 Rotti, 960 Point; 1 Rotti = 10 Point)
  * - Indian/PK/NP Tola  : 11.6638038 g
  * - Sri Lanka Poun     : 8 g (1 Sovereign)
  * - 10 Grams (India)   : 10 g (standard IBJA/retail bullion quote unit)
@@ -21,7 +63,8 @@ export const WEIGHT_CONSTANTS = {
   BHORI_TO_GRAM: 11.664,
   ANA_TO_GRAM: 0.729,
   ROTTI_TO_GRAM: 0.1215,
-  POINT_TO_GRAM: 0.011664,
+  // 11.664 / 960 = 0.01215 g (1 Vori/Bhori = 96 Rotti = 960 Point, 1 Rotti = 10 Point)
+  POINT_TO_GRAM: 0.01215,
   TEN_GRAMS: 10,
   TOLA_TO_GRAM: 11.6638038,
   POUN_TO_GRAM: 8,

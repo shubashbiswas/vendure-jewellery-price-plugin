@@ -13,11 +13,19 @@ describe('Bengali weight & rate conversions (BAJUS)', () => {
     expect(convertBanglaUnitsToGrams({ bhori: 1 })).toBe(11.664);
   });
 
-  it('converts 1 Bhori, 4 Ana, 2 Rotti, 10 Points matching reference formula', () => {
-    // 1*11.664 + 4*0.729 + 2*0.1215 + 10*0.011664 = 14.93964 -> rounded 14.940
+  it('converts 1 Bhori, 4 Ana, 2 Rotti, 10 Points using 960 Points/Bhori BAJUS standard', () => {
+    // 1*11.664 + 4*0.729 + 2*0.1215 + 10*0.01215 = 14.9445 -> rounded 14.945 (10 points = 1 rotti)
     expect(
       convertBanglaUnitsToGrams({ bhori: 1, ana: 4, rotti: 2, point: 10 }),
-    ).toBe(14.94);
+    ).toBe(14.945);
+  });
+
+  it('converts 960 Points and 96 Rotti to exactly 1 Bhori (11.664 grams)', () => {
+    expect(convertBanglaUnitsToGrams({ point: 960 })).toBe(11.664);
+    expect(convertBanglaUnitsToGrams({ rotti: 96 })).toBe(11.664);
+    expect(convertBanglaUnitsToGrams({ point: 10 })).toBe(
+      convertBanglaUnitsToGrams({ rotti: 1 }),
+    );
   });
 
   it('rejects negative weight units', () => {
@@ -34,6 +42,24 @@ describe('Bengali weight & rate conversions (BAJUS)', () => {
   it('converts rate per gram <-> rate per bhori', () => {
     expect(ratePerGramToBhori(20350)).toBe(237362);
     expect(ratePerBhoriToGram(237362)).toBeCloseTo(20350, 1);
+  });
+
+  it('uses exact half-up scaled decimal rounding without IEEE-754 drift', () => {
+    // 10 * 100.5 = 1005 exact; 10 * 100.05 = 1000.5 -> half-up rounds to 1001
+    const res = computeJewelleryPriceBreakdown({
+      metalType: 'Gold',
+      purity: '22K',
+      netWeightGrams: 10,
+      ratePerGram: 100.05,
+      makingChargeType: 'percentage',
+      makingChargeValue: 0,
+      enableGovtVat: false,
+      govtVatRate: 0,
+      vatPricingMode: 'exclusive',
+    });
+    expect(res!.metalValue).toBe(1001);
+    expect(res!.totalPrice).toBe(1001);
+    expect(res!.totalPriceMinorUnits).toBe(100100);
   });
 });
 

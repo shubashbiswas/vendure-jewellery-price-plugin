@@ -1,4 +1,55 @@
 import { WEIGHT_CONSTANTS } from '../constants';
+
+const DECIMAL_SCALE_DIGITS = 8;
+const DECIMAL_SCALE = 10n ** BigInt(DECIMAL_SCALE_DIGITS);
+
+/**
+ * Parse a finite number into an exact scaled BigInt (10^8 precision) without external deps.
+ */
+function toScaledBigInt(value: number): bigint {
+  if (!Number.isFinite(value)) return 0n;
+  const fixed = value.toFixed(DECIMAL_SCALE_DIGITS);
+  const negative = fixed.startsWith('-');
+  const unsigned = negative ? fixed.slice(1) : fixed;
+  const [intPart, fracPart = ''] = unsigned.split('.');
+  const padded = fracPart.padEnd(DECIMAL_SCALE_DIGITS, '0').slice(0, DECIMAL_SCALE_DIGITS);
+  const raw = BigInt(intPart || '0') * DECIMAL_SCALE + BigInt(padded || '0');
+  return negative ? -raw : raw;
+}
+
+/**
+ * Half-up rounding of a scaled BigInt back to a JS integer.
+ */
+function scaledRoundToInt(scaled: bigint): number {
+  const negative = scaled < 0n;
+  const abs = negative ? -scaled : scaled;
+  const rounded = (abs + DECIMAL_SCALE / 2n) / DECIMAL_SCALE;
+  return Number(negative ? -rounded : rounded);
+}
+
+/**
+ * Exact scaled multiplication: (a * b) in DECIMAL_SCALE units.
+ */
+function scaledMul(a: bigint, b: bigint): bigint {
+  const prod = a * b;
+  const negative = prod < 0n;
+  const abs = negative ? -prod : prod;
+  const res = (abs + DECIMAL_SCALE / 2n) / DECIMAL_SCALE;
+  return negative ? -res : res;
+}
+
+/**
+ * Exact scaled division: (a / b) in DECIMAL_SCALE units.
+ */
+function scaledDiv(a: bigint, b: bigint): bigint {
+  if (b === 0n) return 0n;
+  const num = a * DECIMAL_SCALE;
+  const negative = (num < 0n) !== (b < 0n);
+  const absNum = num < 0n ? -num : num;
+  const absDen = b < 0n ? -b : b;
+  const res = (absNum + absDen / 2n) / absDen;
+  return negative ? -res : res;
+}
 import {
   BengaliWeightInput,
   JewelleryPriceBreakdown,
@@ -204,40 +255,54 @@ export function computeJewelleryPriceBreakdown(
   const ratePerBhori = ratePerGramToBhori(ratePerGram);
   const ratePer10Grams = ratePerGramTo10Grams(ratePerGram);
   const ratePerTroyOz = ratePerGramToTroyOz(ratePerGram);
-  const metalValueRaw = netWeightGrams * ratePerGram;
+
+  // Use exact BigInt scaled decimal arithmetic (10^8 scale) to prevent IEEE-754 drift
+  const HUNDRED_SCALED = 100n * DECIMAL_SCALE;
+  const BHORI_SCALED = toScaledBigInt(WEIGHT_CONSTANTS.BHORI_TO_GRAM);
+  const netWeightScaled = toScaledBigInt(netWeightGrams);
+  const ratePerGramScaled = toScaledBigInt(ratePerGram);
+  const metalValueScaled = scaledMul(netWeightScaled, ratePerGramScaled);
 
   // Wastage / VA (%)
   const wastagePercent = Math.max(0, Number(params.wastagePercent ?? 0));
-  const wastageValueRaw = (metalValueRaw * wastagePercent) / 100;
+  const wastageValueScaled = scaledDiv(
+    scaledMul(metalValueScaled, toScaledBigInt(wastagePercent)),
+    HUNDRED_SCALED,
+  );
 
   // Making charge
-  let makingChargeRaw: number;
+  let makingChargeScaled: bigint;
   if (
     params.customMakingCharge !== undefined &&
     params.customMakingCharge !== null &&
     Number(params.customMakingCharge) > 0
   ) {
-    makingChargeRaw = Number(params.customMakingCharge);
+    makingChargeScaled = toScaledBigInt(Number(params.customMakingCharge));
   } else {
-    const val = Number(params.makingChargeValue ?? 0);
+    const valScaled = toScaledBigInt(Number(params.makingChargeValue ?? 0));
     switch (params.makingChargeType) {
       case 'fixed_per_gram':
-        makingChargeRaw = netWeightGrams * val;
+        makingChargeScaled = scaledMul(netWeightScaled, valScaled);
         break;
       case 'fixed_per_bhori':
-        makingChargeRaw =
-          (netWeightGrams / WEIGHT_CONSTANTS.BHORI_TO_GRAM) * val;
+        makingChargeScaled = scaledMul(
+          scaledDiv(netWeightScaled, BHORI_SCALED),
+          valScaled,
+        );
         break;
       case 'percentage':
       default:
-        makingChargeRaw = (metalValueRaw * val) / 100;
+        makingChargeScaled = scaledDiv(
+          scaledMul(metalValueScaled, valScaled),
+          HUNDRED_SCALED,
+        );
         break;
     }
   }
 
-  const stoneValueRaw = Math.max(0, Number(params.stoneValue ?? 0));
-  const subtotalRaw =
-    metalValueRaw + wastageValueRaw + makingChargeRaw + stoneValueRaw;
+  const stoneValueScaled = toScaledBigInt(Math.max(0, Number(params.stoneValue ?? 0)));
+  const subtotalScaled =
+    metalValueScaled + wastageValueScaled + makingChargeScaled + stoneValueScaled;
 
   // Tax calculation (supports flat BD NBR VAT / Global VAT & split India GST)
   const enableTax = Boolean(params.enableGovtVat);
@@ -247,27 +312,37 @@ export function computeJewelleryPriceBreakdown(
     ? Number(params.makingChargeTaxRate ?? 0)
     : vatRate;
 
-  let metalTaxAmountRaw = 0;
-  let makingChargeTaxAmountRaw = 0;
-  let vatAmountRaw = 0;
+  let metalTaxAmountScaled = 0n;
+  let makingChargeTaxAmountScaled = 0n;
+  let vatAmountScaled = 0n;
 
   if (enableTax) {
     if (splitTax) {
-      const taxableGoodsRaw = metalValueRaw + wastageValueRaw + stoneValueRaw;
-      metalTaxAmountRaw = (taxableGoodsRaw * vatRate) / 100;
-      makingChargeTaxAmountRaw = (makingChargeRaw * makingChargeTaxRate) / 100;
-      vatAmountRaw = metalTaxAmountRaw + makingChargeTaxAmountRaw;
+      const taxableGoodsScaled =
+        metalValueScaled + wastageValueScaled + stoneValueScaled;
+      metalTaxAmountScaled = scaledDiv(
+        scaledMul(taxableGoodsScaled, toScaledBigInt(vatRate)),
+        HUNDRED_SCALED,
+      );
+      makingChargeTaxAmountScaled = scaledDiv(
+        scaledMul(makingChargeScaled, toScaledBigInt(makingChargeTaxRate)),
+        HUNDRED_SCALED,
+      );
+      vatAmountScaled = metalTaxAmountScaled + makingChargeTaxAmountScaled;
     } else {
-      vatAmountRaw = (subtotalRaw * vatRate) / 100;
-      metalTaxAmountRaw = vatAmountRaw;
-      makingChargeTaxAmountRaw = 0;
+      vatAmountScaled = scaledDiv(
+        scaledMul(subtotalScaled, toScaledBigInt(vatRate)),
+        HUNDRED_SCALED,
+      );
+      metalTaxAmountScaled = vatAmountScaled;
+      makingChargeTaxAmountScaled = 0n;
     }
   }
 
   const isInclusive = params.vatPricingMode === 'inclusive';
   const totalPrice = isInclusive
-    ? Math.round(subtotalRaw + vatAmountRaw)
-    : Math.round(subtotalRaw);
+    ? scaledRoundToInt(subtotalScaled + vatAmountScaled)
+    : scaledRoundToInt(subtotalScaled);
 
   return {
     productVariantId: params.productVariantId,
@@ -279,20 +354,20 @@ export function computeJewelleryPriceBreakdown(
     ratePer10Grams,
     ratePerBhori,
     ratePerTroyOz,
-    metalValue: Math.round(metalValueRaw),
+    metalValue: scaledRoundToInt(metalValueScaled),
     wastagePercent,
-    wastageValue: Math.round(wastageValueRaw),
-    makingCharge: Math.round(makingChargeRaw),
-    stoneValue: Math.round(stoneValueRaw),
-    subtotal: Math.round(subtotalRaw),
+    wastageValue: scaledRoundToInt(wastageValueScaled),
+    makingCharge: scaledRoundToInt(makingChargeScaled),
+    stoneValue: scaledRoundToInt(stoneValueScaled),
+    subtotal: scaledRoundToInt(subtotalScaled),
     vatRate,
-    metalTaxAmount: Math.round(metalTaxAmountRaw),
+    metalTaxAmount: scaledRoundToInt(metalTaxAmountScaled),
     makingChargeTaxRate,
-    makingChargeTaxAmount: Math.round(makingChargeTaxAmountRaw),
-    vatAmount: Math.round(vatAmountRaw),
+    makingChargeTaxAmount: scaledRoundToInt(makingChargeTaxAmountScaled),
+    vatAmount: scaledRoundToInt(vatAmountScaled),
     vatMode: params.vatPricingMode,
     totalPrice,
-    totalPriceMinorUnits: Math.round(totalPrice * minorUnitFactor),
+    totalPriceMinorUnits: totalPrice * minorUnitFactor,
     priceIncludesTax: isInclusive,
     effectiveDate: params.effectiveDate ?? undefined,
     circularNote: params.circularNote ?? undefined,

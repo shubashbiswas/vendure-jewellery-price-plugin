@@ -6,11 +6,14 @@ import { MetalType } from '../types';
  * Immutable audit record for every precious-metal rate change.
  */
 @Entity({ name: 'jewellery_metal_rate_history' })
-@Index(['currencyCode', 'metalType', 'purity'])
+@Index(['channelScope', 'currencyCode', 'metalType', 'purity'])
 export class MetalRateHistory extends VendureEntity {
   constructor(input?: DeepPartial<MetalRateHistory>) {
     super(input);
   }
+
+  @Column({ type: 'varchar', length: 64, default: '__global__' })
+  channelScope!: string;
 
   @Column({ type: 'varchar', length: 64, nullable: true })
   metalRateId?: string | null;

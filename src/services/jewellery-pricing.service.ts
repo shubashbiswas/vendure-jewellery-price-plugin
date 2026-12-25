@@ -407,10 +407,19 @@ export class JewelleryPricingService implements OnApplicationBootstrap {
     const variantRepo = this.connection.getRepository(ctx, ProductVariant);
     const priceRepo = this.connection.getRepository(ctx, ProductVariantPrice);
 
-    const variants = await variantRepo.find({
-      where: { deletedAt: undefined },
-      relations: { productVariantPrices: true },
-    });
+    const variants = ctx.channelId
+      ? await variantRepo
+          .createQueryBuilder('variant')
+          .innerJoin('variant.channels', 'channel', 'channel.id = :channelId', {
+            channelId: ctx.channelId,
+          })
+          .leftJoinAndSelect('variant.productVariantPrices', 'price')
+          .where('variant.deletedAt IS NULL')
+          .getMany()
+      : await variantRepo.find({
+          where: { deletedAt: undefined },
+          relations: { productVariantPrices: true },
+        });
 
     const updatedVariantIds: string[] = [];
     let skipped = 0;

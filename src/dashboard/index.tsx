@@ -13,7 +13,8 @@ import {
 const BHORI_TO_GRAM = 11.664;
 const ANA_TO_GRAM = 0.729;
 const ROTTI_TO_GRAM = 0.1215;
-const POINT_TO_GRAM = 0.011664;
+// Keep in sync with WEIGHT_CONSTANTS.POINT_TO_GRAM (11.664 / 960; avoid importing @vendure/core in browser bundle)
+const POINT_TO_GRAM = 0.01215;
 const TEN_GRAMS = 10;
 const TOLA_TO_GRAM = 11.6638038;
 const POUN_TO_GRAM = 8;

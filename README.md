@@ -25,7 +25,9 @@ Configure `marketPreset` in `JewelleryPricePlugin.init({ marketPreset })` to see
   - Accepts rates in **Gram**, **10 Grams**, **Bhori**, or **Troy Ounce** with automatic round-trip conversion.
   - Tracks effective date and official circular/market reference note.
 - **South Asian & Global Weight Conversions:**
-  - `convertBanglaUnitsToGrams({ bhori, ana, rotti, point })` (BAJUS standard: `1 Bhori = 11.664 g`).
+  - `convertBanglaUnitsToGrams({ bhori, ana, rotti, point })` (BAJUS standard: `1 Bhori = 16 Ana = 96 Rotti = 960 Point = 11.664 g`, `0.01215 g/point`).
+  - Exact BigInt scaled decimal arithmetic (`10^8` scale) in `src/utils/pricing-math.ts` with zero external runtime dependencies to prevent IEEE-754 rounding drift.
+  - Multi-repo plugin parity helper: `scripts/sync-vendure-plugins.sh --check` / `--sync` (checks `vendure-jewellery-price`, `vendure-jewelry-template`, `vendure-muktajewellers`, `vendure-fashion-template`, and `vendure-couturebeyond`).
   - `convertWeightToGrams(value, unit)` supporting `gram`, `ten_gram`, `bhori`, `tola`, `poun` (`8 g`), `troy_oz` (`31.1035 g`), `dwt` (`1.5552 g`), and `carat` (`0.2 g`).
 - **Dynamic Pricing Engine:**
   - Wired into `JewelleryOrderItemPriceStrategy` (`OrderItemPriceCalculationStrategy`) and `JewelleryVariantPriceStrategy` (`ProductVariantPriceCalculationStrategy`).

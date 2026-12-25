@@ -84,6 +84,14 @@ export interface JewelleryPricePluginOptions {
    * Restricts default seeding and rate-history recording to only these currencies.
    */
   allowedCurrencies?: string[];
+  /**
+   * Enable strict per-Channel isolation for metal rates, pricing settings,
+   * rate history, and catalog price syncs (for shared multi-tenant Vendure clusters).
+   * Non-default channels read/write under their own `channelId` scope while
+   * `__default_channel__` holds the `'__global__'` platform fallback defaults.
+   * Default: `false` (preserves single-tenant behavior).
+   */
+  multiTenantMode?: boolean;
 }
 
 export interface BengaliWeightInput {
